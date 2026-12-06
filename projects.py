@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import secrets
 import sqlite3
+import time
 import zlib
 from contextlib import contextmanager
 
@@ -19,6 +20,9 @@ def database():
             db.execute("PRAGMA foreign_keys=ON")
             db.execute("CREATE TABLE IF NOT EXISTS project(id TEXT PRIMARY KEY,name TEXT NOT NULL,pos INTEGER NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS revision(project TEXT REFERENCES project ON DELETE CASCADE,seq INTEGER,data BLOB NOT NULL,PRIMARY KEY(project,seq))")
+            db.execute("""CREATE TABLE IF NOT EXISTS job(id TEXT PRIMARY KEY, request TEXT NOT NULL,
+                       provider TEXT NOT NULL, state TEXT NOT NULL, resumed INTEGER NOT NULL DEFAULT 0,
+                       project TEXT, seq INTEGER, created INTEGER NOT NULL)""")
             db.execute("BEGIN IMMEDIATE")
             yield db
     finally:
@@ -39,7 +43,7 @@ def create(db,name):
     return key
 
 
-def save(data,key=None,expected=None):
+def save(data,key=None,expected=None,job_id=None):
     packed=zlib.compress(json.dumps(data,separators=(",",":")).encode(),1)
     with database() as db:
         if key is None:
@@ -51,6 +55,8 @@ def save(data,key=None,expected=None):
         db.execute("DELETE FROM revision WHERE project=? AND (seq>=? OR seq<=?)",(key,seq,seq-20))
         db.execute("INSERT INTO revision VALUES(?,?,?)",(key,seq,packed))
         db.execute("UPDATE project SET pos=? WHERE id=?",(seq,key))
+        if job_id is not None:
+            db.execute("UPDATE job SET state='ready',project=?,seq=? WHERE id=?",(key,seq,job_id))
     return dict(data,project_id=key,sequence=seq)
 
 
@@ -81,3 +87,35 @@ def current(key,action="open",name=None):
         if not record: raise ValueError("Revisión no disponible")
         db.execute("UPDATE project SET pos=? WHERE id=?",(seq,key))
         return dict(json.loads(zlib.decompress(record[0])),project_id=key,sequence=seq)
+
+def queue_job(key,payload,provider):
+    with database() as db:
+        db.execute("DELETE FROM job WHERE state!='working' AND created<?",(int(time.time())-86400,))
+        db.execute("INSERT INTO job(id,request,provider,state,created) VALUES(?,?,?,'working',?)",
+                   (key,payload,provider,int(time.time())))
+
+
+def finish_job(key,state):
+    with database() as db: db.execute("UPDATE job SET state=? WHERE id=? AND state='working'",(state,key))
+
+
+def interrupted_jobs():
+    with database() as db:
+        db.execute("UPDATE job SET state='error' WHERE state='working' AND (resumed>0 OR created<?)",
+                   (int(time.time())-900,))
+        rows=db.execute("SELECT * FROM job WHERE state='working' ORDER BY created DESC").fetchall()
+        db.execute("UPDATE job SET resumed=1 WHERE state='working'")
+        return [dict(row) for row in rows]
+
+
+def job_status(key):
+    with database() as db:
+        row=db.execute("SELECT state,project,seq FROM job WHERE id=?",(key,)).fetchone()
+        if not row: raise KeyError(key)
+        if row["state"]=="ready":
+            record=db.execute("SELECT data FROM revision WHERE project=? AND seq=?",(row["project"],row["seq"])).fetchone()
+            if record:
+                return {"state":"ready","result":dict(json.loads(zlib.decompress(record[0])),
+                                                       project_id=row["project"],sequence=row["seq"])}
+        if row["state"]=="cancelled": return {"state":"cancelled"}
+        return {"state":"error","error":"La generación se interrumpió o la revisión ya no está disponible."}

@@ -54,3 +54,22 @@ class QualityTests(unittest.TestCase):
             projects.current(key,"delete")
             self.assertEqual(projects.current(clone)["sequence"],1)
             self.assertEqual(projects.current(clone,"redo")["description"],"dos")
+
+    def test_recover_once_and_commit_result(self):
+        with tempfile.TemporaryDirectory() as d,patch.dict(os.environ,BUILD_STUDIO_DATA=d):
+            projects.queue_job("a","{}","local")
+            self.assertEqual(projects.interrupted_jobs()[0]["id"],"a")
+            self.assertEqual(projects.interrupted_jobs(),[])
+            self.assertEqual(projects.job_status("a")["state"],"error")
+            projects.queue_job("b","{}","local")
+            saved=projects.save({"description":"recovered"},job_id="b")
+            self.assertEqual(projects.job_status("b")["result"],saved)
+    def test_general_layout_has_no_hcf_reservations(self):
+        scene=generate(Spec(layout="general",size=64))
+        self.assertFalse(scene["zones"])
+    def test_final_roof_inspection(self):
+        from quality import inspect
+        plan=Plan.model_validate({"title":"Prueba","size":64,"height":20,"operations":[
+            dict(kind="gable_z",start=[4,2,4],end=[18,8,14],block=3),
+            dict(kind="fill",start=[6,2,9],end=[6,9,9],block=0)]})
+        with self.assertRaisesRegex(ValueError,"perforada"): inspect(build_plan(plan),plan)

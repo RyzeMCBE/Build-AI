@@ -38,12 +38,14 @@ class Spec:
     roads: bool = True
     crates: bool = True
     trees: bool = True
+    layout: str = "hcf"
 
     def __post_init__(self):
         if type(self.size) is not int or not 64 <= self.size <= 200:
             raise ValueError("size: 64..200")
         if type(self.height) is not int or not 20 <= self.height <= 64:
             raise ValueError("height: 20..64")
+        if self.layout not in ("hcf","general"): raise ValueError("unknown layout")
         if self.theme not in THEMES:
             raise ValueError("unknown theme")
         if type(self.seed) is not int or not 0 <= self.seed <= 2147483647:
@@ -84,6 +86,20 @@ def generate(spec: Spec):
     margin=2
     end=n-3
     box(0,0,0,n-1,0,n-1,4)
+    if spec.layout=="general":
+        # One landscaped compound with an entrance facing the garden.
+        r=n//6
+        if spec.roads: box(c-2,0,c,c+2,0,n-1,path)
+        if spec.castle: feature(v,(c-r,0,c-r),(c+r,min(h-1,r+3),c+r),stone,"hall")
+        if spec.walls:
+            v.hollow(c-r-4,1,c-r-4,c+r+4,3,c+r+4,stone)
+            box(c-2,1,c+r+4,c+2,3,c+r+4,0)
+        if spec.trees:
+            for a in (n//6,n-1-n//6):
+                for z in range(10,n-8,max(10,n//6)):
+                    tree(v,(a-3,1,z-3),(a+3,rng.randint(7,11),z+3),14)
+        return {"zones":{},"size":[n,h,n],"palette":PALETTE,"blocks":v.blocks,
+                "non_air":len(v.blocks)-v.blocks.count(0)}
     if spec.roads:
         box(c-gap,0,0,c+gap,0,n-1,path)
         box(0,0,c-gap,n-1,0,c+gap,path)
@@ -106,8 +122,20 @@ def generate(spec: Spec):
             if abs(a-c)<=gap+1:
                 continue
             for b in (c-r,c+r):
-                box(a,3,b,a+1,5,b,0)
-                box(b,3,a,b,5,a+1,0)
+                box(a,3,b,a+1,5,b,23)
+                box(b,3,a,b,5,a+1,23)
+        for a in range(c-r+2,c+r-1,5):
+            if abs(a-c)<=gap+1: continue
+            for side in (-1,1):
+                b=c+side*(r+1)
+                box(a,1,b,a,hall_h-1,b,18)
+                box(b,1,a,b,hall_h-1,a,18)
+                outer=b+side
+                box(a,1,outer,a,2,outer,stone)
+                box(outer,1,a,outer,2,a,stone)
+                inner=c+side*(r-2)
+                box(a,1,inner,a,2,inner,19)
+                box(inner,1,a,inner,1,a,29)
         for a in (c-r,c+r):
             for b in (c-r,c+r):
                 box(a,1,b,a,hall_h,b,wood)
@@ -128,6 +156,14 @@ def generate(spec: Spec):
                 for k in range(lo,hi+1,2):
                     box(k,wall_h+1,a,k,wall_h+1,a,roof)
                     box(a,wall_h+1,k,a,wall_h+1,k,roof)
+        for edge in (margin,end):
+            for k in (-gap-1,gap+1):
+                box(c+k,1,edge,c+k,wall_h+2,edge,18)
+                box(edge,1,c+k,edge,wall_h+2,c+k,18)
+            box(c-gap-1,wall_h,edge,c+gap+1,wall_h,edge,stone)
+            box(edge,wall_h,c-gap-1,edge,wall_h,c+gap+1,stone)
+            box(c,wall_h+1,edge,c,wall_h+1,edge,15)
+            box(edge,wall_h+1,c,edge,wall_h+1,c,15)
         t=min(5,max(3,n//25))
         top=min(h-4,wall_h+5)
         for x in (margin,end-t):

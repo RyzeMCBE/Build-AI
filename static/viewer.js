@@ -113,7 +113,7 @@ function makeModel(data){
 function cameraView(kind='orbit'){
  if(!model||!lastView)return;
  const [w,h,d]=lastView.size,span=Math.max(w,d,h),center=new THREE.Vector3(w/2,h*.22,d/2);
- walking=kind==='walk';controls.enablePan=!walking;dirty=true;
+ walking=kind==='walk';controls.enabled=!walking;controls.enablePan=!walking;dirty=true;
  controls.target.copy(center);
  sun.position.set(center.x-span*.65,h+span,center.z+span*.65);
  sun.target.position.copy(center);
@@ -126,6 +126,21 @@ function cameraView(kind='orbit'){
  controls.update();
 }
 for(const id of ['orbit','top','front','walk','reset'])$(id).onclick=()=>{cameraView(id==='reset'?'orbit':id);for(const k of ['orbit','top','front','walk']){$(k).classList.toggle('active',k===(id==='reset'?'orbit':id));$(k).setAttribute('aria-pressed',String(k===(id==='reset'?'orbit':id)));}};
+let lookPointer=null;
+renderer.domElement.addEventListener('pointerdown',e=>{
+ if(!walking)return;
+ lookPointer={id:e.pointerId,x:e.clientX,y:e.clientY};renderer.domElement.setPointerCapture(e.pointerId);
+});
+renderer.domElement.addEventListener('pointermove',e=>{
+ if(!walking||lookPointer?.id!==e.pointerId)return;
+ const direction=camera.getWorldDirection(new THREE.Vector3()),angles=new THREE.Spherical().setFromVector3(direction);
+ angles.theta-=(e.clientX-lookPointer.x)*.006;
+ angles.phi=Math.max(.06,Math.min(Math.PI-.06,angles.phi+(e.clientY-lookPointer.y)*.006));
+ lookPointer.x=e.clientX;lookPointer.y=e.clientY;
+ controls.target.copy(camera.position).add(new THREE.Vector3().setFromSpherical(angles));
+ camera.lookAt(controls.target);dirty=true;
+});
+for(const event of ['pointerup','pointercancel'])renderer.domElement.addEventListener(event,()=>{lookPointer=null;});
 function walk(step,side=0){
  if(!walking)return;
  const forward=camera.getWorldDirection(new THREE.Vector3());forward.y=0;forward.normalize();
@@ -137,7 +152,7 @@ window.addEventListener('keydown',e=>{
  const moves={w:[1,0],s:[-1,0],a:[0,1],d:[0,-1],ArrowUp:[1,0],ArrowDown:[-1,0]};
  if(moves[e.key]){e.preventDefault();walk(...moves[e.key]);}
 });
-function spec(){return {size:Number($('size').value),height:Number($('height').value),theme:$('theme').value,seed:Number($('seed').value),...Object.fromEntries(flags.map(k=>[k,$(k).checked]))};}
+function spec(){return {layout:/\bhcf\b/i.test($('prompt').value)&&!/(sin|no|without)\s+hcf/i.test($('prompt').value)?'hcf':'general',size:Number($('size').value),height:Number($('height').value),theme:$('theme').value,seed:Number($('seed').value),...Object.fromEntries(flags.map(k=>[k,$(k).checked]))};}
 
 function setStatus(message,error=false){status.textContent=message;status.parentElement.classList.toggle('error',error);}
 function updateMode(){const auto=$('mode').value==='automatic';$('modeNote').textContent=auto?'Detallado: interpreta la descripción y diseña cada elemento.':'Rápido: aplica parámetros y reglas predefinidas.';$('modifyWrap').hidden=!(auto&&lastView?.plan);}
@@ -155,7 +170,7 @@ async function api(url,payload){const r=await fetch(url,{...(payload===undefined
 let clock=null;
 function start(){busy=true;download.disabled=true;$('generate').disabled=true;$('previewPlan').disabled=true;$('loading').hidden=false;$('generateText').textContent='Generando…';const then=Date.now();$('elapsed').textContent='0 s';clock=setInterval(()=>$('elapsed').textContent=Math.floor((Date.now()-then)/1000)+' s',1000);setStatus('Procesando el diseño…');}
 function finish(){activeJob=null;$('cancelJob').hidden=true;busy=false;clearInterval(clock);$('loading').hidden=true;$('generate').disabled=false;$('previewPlan').disabled=false;download.disabled=!approved;$('generateText').textContent='Generar diseño';}
-function display(data){$('zones').hidden=!Object.keys(data.zones||{}).length;if(data.project_id){localStorage.setItem('studioProject',data.project_id);refreshProjects(data.project_id).catch(e=>setStatus(e.message,true));}const next=makeModel(data);if(model){scene.remove(model);model.traverse(o=>{if(o.geometry)o.geometry.dispose();});}model=next;scene.add(model);approved=lastView=data;$('empty').hidden=true;$('snapshot').disabled=false;$('projectTitle').textContent=data.plan?.title||'Diseño rápido';$('stats').textContent=data.size.join(' × ')+' · '+data.non_air.toLocaleString('es')+' bloques';$('revision').textContent=data.revision.slice(0,12);cameraView();updateMode();setStatus('Diseño listo. Explóralo o exporta la revisión actual.');}
+function display(data){$('zones').hidden=!Object.keys(data.zones||{}).length;if(data.project_id){localStorage.setItem('studioProject',data.project_id);refreshProjects(data.project_id).catch(e=>setStatus(e.message,true));}const next=makeModel(data);if(model){scene.remove(model);model.traverse(o=>{if(o.geometry)o.geometry.dispose();});}model=next;scene.add(model);approved=lastView=data;download.disabled=busy;$('empty').hidden=true;$('snapshot').disabled=false;$('projectTitle').textContent=data.plan?.title||'Diseño rápido';$('stats').textContent=data.size.join(' × ')+' · '+data.non_air.toLocaleString('es')+' bloques';$('revision').textContent=data.revision.slice(0,12);cameraView();updateMode();setStatus('Diseño listo. Explóralo o exporta la revisión actual.');}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function waitJob(id){activeJob=id;sessionStorage.setItem('studioJob',id);$('cancelJob').hidden=false;for(let n=0;n<390;n++){const job=await (await api('/api/studio/jobs/'+id)).json();$('stageLabel').textContent=job.stage||'Preparando diseño';if(job.state!=='working')sessionStorage.removeItem('studioJob');if(job.state==='ready')return job.result;if(job.state==='cancelled')throw Error('Generación cancelada.');if(job.state==='error')throw Error(job.error);await sleep(2000);}throw Error('El trabajo sigue en proceso o agotó el tiempo de espera.');}
 form.onsubmit=async e=>{e.preventDefault();if(busy)return;try{applyText();if(!form.reportValidity())return;const s=spec(),description=$('prompt').value.trim(),auto=$('mode').value==='automatic';if(!description)throw Error('Escribe una descripción.');const previous=$('modify').checked?lastView?.plan:null;if(previous&&(previous.size!==s.size||previous.height!==s.height))throw Error('Para modificar conserva las dimensiones originales.');start();let data;if(auto){const job=await (await api('/api/studio/generate',{description,size:s.size,height:s.height,previous:previous||null,project_id:previous?lastView?.project_id:null,sequence:previous?lastView?.sequence:null})).json();data=await waitJob(job.id);}else{data=await (await api(privateProjects?'/api/studio/save-preview':'/api/build',privateProjects?{spec:s,description}:s)).json();}display(data);}catch(e){setStatus(e.message,true);}finally{finish();}};

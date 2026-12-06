@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 import logging
 import projects
 from quality import hcf_checks, inspect
@@ -23,7 +24,12 @@ from engine import demo, sponge_v2
 from procedural import Spec, generate, revision
 
 BASE = Path(__file__).resolve().parent
-app = FastAPI(title="Build-AI", version="0.5.0")
+@asynccontextmanager
+async def lifespan(app):
+    resume_generation()
+    yield
+
+app = FastAPI(title="Build-AI", version="0.5.0", lifespan=lifespan)
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
 
@@ -61,6 +67,7 @@ class BuildSpec(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     size: int = Field(default=150, ge=64, le=200)
     height: int = Field(default=40, ge=20, le=64)
+    layout: Literal["hcf","general"]="hcf"
     theme: Literal["nordic","medieval","oriental","dark"] = "nordic"
     seed: int = Field(default=42, ge=0, le=2147483647)
     castle: bool = True
@@ -213,7 +220,7 @@ def _run_job(job_id,data,provider):
                 "description":data.description}
         with _jobs_lock:
             if cancel.is_set(): raise InterruptedError()
-            result=projects.save(result,data.project_id,data.sequence)
+            result=projects.save(result,data.project_id,data.sequence,job_id)
             _jobs[job_id].update(state="ready",result=result)
     except InterruptedError:
         with _jobs_lock: _jobs[job_id].update(state="cancelled")
@@ -224,9 +231,30 @@ def _run_job(job_id,data,provider):
                 error=str(exc) if isinstance(exc,ValueError) and not isinstance(exc,ValidationError) else "No se pudo completar el diseño.")
     finally:
         with _jobs_lock:
+            state=_jobs[job_id]["state"]
             _cancel.pop(job_id,None)
             _jobs[job_id]["finished"]=time.monotonic()
-        _ai_lock.release()
+        try:
+            if state!="ready": projects.finish_job(job_id,state)
+        finally:
+            _ai_lock.release()
+
+def resume_generation():
+    if not os.getenv("BUILD_STUDIO_PASSWORD"): return
+    for row in projects.interrupted_jobs():
+        provider=local_request if row["provider"]=="local" and local_configured() else request_plan if row["provider"]=="api" and configured() else None
+        if provider is None or not _ai_lock.acquire(blocking=False):
+            projects.finish_job(row["id"],"error")
+            continue
+        key=row["id"]
+        try:
+            data=ArchitectRequest.model_validate_json(row["request"])
+            _jobs[key]={"state":"working","stage":"Recuperación"}
+            _cancel[key]=threading.Event()
+            threading.Thread(target=_run_job,args=(key,data,provider),daemon=True).start()
+        except Exception:
+            projects.finish_job(key,"error")
+            _ai_lock.release()
 
 @app.post("/api/studio/generate",status_code=202)
 def studio_generate(data: ArchitectRequest,request: Request):
@@ -251,6 +279,7 @@ def studio_generate(data: ArchitectRequest,request: Request):
                 del _jobs[next(iter(_jobs))]
             _jobs[job_id]={"state":"working","stage":"Interpretación"}
             _cancel[job_id]=threading.Event()
+        projects.queue_job(job_id,data.model_dump_json(),"local" if provider is local_request else "api")
         threading.Thread(target=_run_job,args=(job_id,data,provider),daemon=True).start()
     except Exception:
         _ai_lock.release()
@@ -263,7 +292,8 @@ def studio_job(job_id: str,request: Request):
         raise HTTPException(403,"Acceso privado requerido.")
     with _jobs_lock:
         if job_id not in _jobs:
-            raise HTTPException(404,"El trabajo ya no está disponible.")
+            try: return projects.job_status(job_id)
+            except KeyError: raise HTTPException(404,"El trabajo ya no está disponible.") from None
         return dict(_jobs[job_id])
 
 @app.post("/api/studio/jobs/{job_id}/cancel")
