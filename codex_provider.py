@@ -8,6 +8,7 @@ import tempfile
 import logging
 from pathlib import Path
 from architect import KINDS, Plan, prompt_for
+from provider_errors import ProviderError, InvalidPlanError
 
 def configured():
     path=os.getenv("BUILD_STUDIO_CODEX")
@@ -17,7 +18,7 @@ def configured():
 
 def request_plan(description,size,height,previous=None,cancel=None):
     if not configured():
-        raise RuntimeError("El motor detallado no está configurado.")
+        raise ProviderError("El motor detallado no está configurado.")
     # Small portable strict output schema; stricter limits are checked by Plan.
     xyz={"type":"array","items":{"type":"integer"}}
     operation={"type":"object","additionalProperties":False,
@@ -62,10 +63,10 @@ def request_plan(description,size,height,previous=None,cancel=None):
                 except subprocess.TimeoutExpired:
                     os.killpg(proc.pid,signal.SIGKILL)
                     proc.communicate()
-                    raise RuntimeError("El diseño excedió el tiempo máximo. Intenta una descripción más acotada.") from None
+                    raise ProviderError("Codex agotó el tiempo máximo de 300 segundos. Intenta una descripción más acotada.") from None
                 if proc.returncode!=0 or not output.is_file():
                     logging.getLogger(__name__).warning("CLI generation failed (exit=%s)",proc.returncode)
-                    raise RuntimeError("No se pudo generar el diseño. Comprueba la sesión y los límites del motor en la VPS.")
+                    raise ProviderError(f"Codex no completó el plano (código de salida: {proc.returncode}). Comprueba su sesión y límites en la VPS.")
             if output.stat().st_size>180000:
                 raise ValueError("large result")
             plan=Plan.model_validate_json(output.read_text(encoding="utf-8"))
@@ -74,5 +75,7 @@ def request_plan(description,size,height,previous=None,cancel=None):
             return plan
         except InterruptedError:
             raise
-        except (OSError,ValueError) as exc:
-            raise RuntimeError("El motor no devolvió un plano válido.") from None
+        except ValueError:
+            raise InvalidPlanError("Codex devolvió un plano inválido: formato, dimensiones o límites incorrectos.") from None
+        except OSError:
+            raise ProviderError("No se pudo iniciar o leer la respuesta de Codex en la VPS.") from None

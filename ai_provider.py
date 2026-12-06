@@ -4,6 +4,7 @@ import os
 import urllib.request
 import urllib.error
 from architect import Plan, prompt_for
+from provider_errors import ProviderError, InvalidPlanError
 
 def configured():
     return bool(os.getenv("OPENAI_API_KEY") and os.getenv("BUILD_AI_ADMIN_TOKEN"))
@@ -28,6 +29,8 @@ def request_plan(description,size,height,previous=None):
         plan=Plan.model_validate_json(text)
         if (plan.size,plan.height)!=(size,height): raise ValueError("Dimensiones incorrectas")
         return plan
-    except (ValueError,KeyError,OSError) as exc:
+    except (ValueError,KeyError):
+        raise InvalidPlanError("OpenAI no devolvió un plano válido o completo.") from None
+    except OSError:
         # Do not leak provider responses, prompts, API keys or authorization headers.
-        raise RuntimeError("OpenAI no devolvió un plano válido; comprueba acceso, saldo y modelo.") from None
+        raise ProviderError("No se pudo completar la solicitud a OpenAI; comprueba acceso, saldo y modelo.") from None

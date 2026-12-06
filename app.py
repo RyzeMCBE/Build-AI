@@ -3,6 +3,7 @@ import logging
 import projects
 from workload import WorkloadLimits
 from planner import complete
+from provider_errors import ProviderError, InvalidPlanError
 from quality import hcf_checks, inspect
 from pathlib import Path
 from base64 import b64encode
@@ -31,7 +32,7 @@ async def lifespan(app):
     resume_generation()
     yield
 
-app = FastAPI(title="Build-AI", version="0.5.1", lifespan=lifespan)
+app = FastAPI(title="Build-AI", version="0.5.2", lifespan=lifespan)
 app.add_middleware(WorkloadLimits)
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
@@ -90,7 +91,7 @@ def home():
 
 @app.get("/api/health")
 def health(request: Request):
-    return {"status":"ok","mode":"studio","version":"0.5.1","projects":bool(os.getenv("BUILD_STUDIO_PASSWORD")),"automatic":bool(detailed_access(request) and (local_configured() or (request.url.scheme=="https" and configured())))}
+    return {"status":"ok","mode":"studio","version":"0.5.2","projects":bool(os.getenv("BUILD_STUDIO_PASSWORD")),"automatic":bool(detailed_access(request) and (local_configured() or (request.url.scheme=="https" and configured())))}
 
 @app.post("/api/build")
 def build(spec: BuildSpec):
@@ -220,10 +221,15 @@ def _run_job(job_id,data,provider):
                 prompt="Descripción original: "+saved.get("brief",saved["description"])+"\nModificación solicitada: "+prompt
         for attempt in range(2):
             stage("Planificación y distribución" if not attempt else "Corrección del plano")
-            if provider is local_request:
-                plan=provider(prompt,data.size,data.height,prior,cancel=cancel)
-            else:
-                plan=provider(prompt,data.size,data.height,prior)
+            try:
+                if provider is local_request:
+                    plan=provider(prompt,data.size,data.height,prior,cancel=cancel)
+                else:
+                    plan=provider(prompt,data.size,data.height,prior)
+            except InvalidPlanError:
+                if attempt: raise
+                prompt+="\nEl plano anterior no cumplió el formato o los límites. Devuelve un JSON completo y válido, con las dimensiones exactas y menos de 400 operaciones. Conserva todos los requisitos."
+                continue
             stage("Construcción de geometrías")
             try:
                 scene=build_plan(plan)
@@ -249,10 +255,13 @@ def _run_job(job_id,data,provider):
     except InterruptedError:
         with _jobs_lock: _jobs[job_id].update(state="cancelled")
     except Exception as exc:
-        logging.getLogger(__name__).warning("Generation failed job=%s type=%s",job_id,type(exc).__name__)
         with _jobs_lock:
+            current_stage=_jobs[job_id].get("stage","Generación")
+            message=(str(exc) if isinstance(exc,(ProviderError,ValueError)) and not isinstance(exc,ValidationError)
+                     else "Error interno durante la generación. Consulta el registro del servicio.")
+            logging.getLogger(__name__).warning("Generation failed job=%s stage=%s type=%s",job_id,current_stage,type(exc).__name__)
             _jobs[job_id].update(state="cancelled" if cancel.is_set() else "error",
-                error=str(exc) if isinstance(exc,ValueError) and not isinstance(exc,ValidationError) else "No se pudo completar el diseño.")
+                error=f"{current_stage}: {message} (ID: {job_id[:8]})")
     finally:
         with _jobs_lock:
             state=_jobs[job_id]["state"]
