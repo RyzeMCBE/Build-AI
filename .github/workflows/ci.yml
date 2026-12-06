@@ -17,13 +17,16 @@ jobs:
       - run: node --input-type=module --check < static/viewer.js
       - name: Install browser test dependencies
         run: |
-          python -m pip install playwright==1.55.0
+          python -m pip install playwright==1.55.0 nbtlib==2.0.4 pillow
           npm install --prefix "$RUNNER_TEMP/viewer-test" three@0.176.0 --ignore-scripts
       - name: Exercise mobile viewport, capture views and export saved project
         env:
           BUILD_STUDIO_PASSWORD: ci-local-test
           STUDIO_TEST_PASSWORD: ci-local-test
         run: |
+          export BUILD_STUDIO_CODEX="$RUNNER_TEMP/design-fixture"
+          install -m 0755 checks/design_fixture.py "$BUILD_STUDIO_CODEX"
+          export BUILD_STUDIO_LOCAL_HTTP=1
           export THREE_PACKAGE="$RUNNER_TEMP/viewer-test/node_modules/three"
           export BUILD_STUDIO_DATA="$RUNNER_TEMP/studio-projects"
           python -m uvicorn app:app --port 8871 > "$RUNNER_TEMP/studio.log" 2>&1 &

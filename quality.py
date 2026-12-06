@@ -3,15 +3,24 @@ from collections import deque
 import re
 
 
-def hcf_checks(scene, description):
-    if not re.search(r"\bhcf\b", description, re.I) or re.search(r"(?:sin|no|without)\s+hcf",description,re.I):
-        return
+def is_hcf(description):
+    return bool(re.search(r"\bhcf\b",description,re.I) and not re.search(r"(?:sin|no|without)\s+hcf",description,re.I))
+
+
+def missing_zones(scene, description):
+    if not is_hcf(description): return []
     descriptions = {"crates":"crates?", "npcs":"npcs?", "shop":"tiendas?|shops?",
                     "repair":"reparaci[oó]n|repair", "enchant":"encantamientos?|enchanting",
                     "potions":"pociones|potions"}
     zones=scene["zones"]
-    missing=[kind for kind,words in descriptions.items() if not zones.get(kind) and
+    return [kind for kind,words in descriptions.items() if not zones.get(kind) and
              not re.search(r"(?:sin|quita|omite|elimina|without|no)\s+(?:(?:zona|[áa]rea)\s+de\s+)?(?:los |las |el |la )?(?:"+words+r")\b",description,re.I)]
+
+
+def hcf_checks(scene,description):
+    if not is_hcf(description): return
+    zones=scene["zones"]
+    missing=missing_zones(scene,description)
     if missing:
         raise ValueError("Faltan pabellones: "+", ".join(missing))
     w,h,d=scene["size"]
@@ -25,31 +34,47 @@ def hcf_checks(scene, description):
     y=next((a for a in range(1,h-1) if stands(cx,a,cz)),None)
     if y is None: raise ValueError("Spawn central obstruido")
     scene["spawn"]=[cx,y,cz]
-    queue=deque([(cx,y,cz)])
-    seen=bytearray(len(blocks))
-    seen[(y*d+cz)*w+cx]=1
-    exits=set()
-    remaining={tuple(p) for coords in zones.values() for p in coords}
-    while queue:
-        x,y,z=queue.popleft()
-        remaining.discard((x,y,z))
-        if x==0: exits.add("oeste")
-        if x==w-1: exits.add("este")
-        if z==0: exits.add("norte")
-        if z==d-1: exits.add("sur")
-        if not remaining and len(exits)==4: return
+    spawn=(cx,y,cz)
+    def neighbours(x,y,z):
         for a,c in ((x-1,z),(x+1,z),(x,z-1),(x,z+1)):
             if not (0<=a<w and 0<=c<d): continue
             for b in (y,y+1,y-1):
                 if not stands(a,b,c): continue
                 if b>y and blocks[((y+2)*d+z)*w+x]: continue
                 if b<y and blocks[((y+1)*d+c)*w+a]: continue
-                i=(b*d+c)*w+a
-                if not seen[i]:
-                    seen[i]=1
-                    queue.append((a,b,c))
+                yield a,b,c
                 break
-    raise ValueError(f"Desde el spawn se alcanzan {len(exits)} bordes; quedan {len(remaining)} plataformas inaccesibles")
+    # A single hole in a curtain wall could otherwise lead around the outside to all edges.
+    exits=[]
+    for axis,sign,bound,name in ((0,-1,0,"oeste"),(0,1,w-1,"este"),(2,-1,0,"norte"),(2,1,d-1,"sur")):
+        queue=deque([spawn])
+        seen={spawn}
+        while queue:
+            position=queue.popleft()
+            if position[axis]==bound:
+                exits.append(position)
+                break
+            for step in neighbours(*position):
+                delta=(step[axis]-spawn[axis])*sign
+                across=abs(step[2-axis]-spawn[2-axis])
+                if delta < -2 or across > max(3,delta) or step in seen: continue
+                seen.add(step)
+                queue.append(step)
+    if len(exits)!=4:
+        raise ValueError(f"Desde el spawn se alcanzan {len(exits)} bordes por salidas cardinales")
+    scene["exits"]=exits
+    remaining={tuple(p) for coords in zones.values() for p in coords}
+    seen=bytearray(len(blocks))
+    queue=deque([spawn])
+    while queue and remaining:
+        position=queue.popleft()
+        remaining.discard(position)
+        for a,b,c in neighbours(*position):
+            i=(b*d+c)*w+a
+            if not seen[i]:
+                seen[i]=1
+                queue.append((a,b,c))
+    if remaining: raise ValueError(f"Quedan {len(remaining)} plataformas inaccesibles")
 
 
 def inspect(scene,plan):

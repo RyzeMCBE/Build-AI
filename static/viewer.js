@@ -22,16 +22,21 @@ controls.addEventListener('change',()=>{dirty=true;});
 const resize=()=>{dirty=true;const w=view.clientWidth,h=view.clientHeight;if(!w||!h)return;renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix();};
 new ResizeObserver(resize).observe(view);resize();
 renderer.setAnimationLoop(()=>{controls.update();if(dirty){renderer.render(scene,camera);dirty=false;}});
-const bases=['#000000','#888b90','#777b80','#92724e','#679c43','#e3b82b','#553c2c','#b79a65','#a2a2a0','#42464f','#863c58','#e3dfd6','#a84e40','#75603d','#54813d','#e4a951','#849077','#828282','#94979a','#987449','#584b40','#523549','#484b51','#c3e9ed','#3a7eb7','#92724e','#92724e','#92724e','#92724e','#888b90','#888b90','#92724e','#888b90','#836344','#705232','#715133'];
+const bases=['#000000','#888b90','#777b80','#92724e','#679c43','#e3b82b','#553c2c','#b79a65','#a2a2a0','#42464f','#863c58','#e3dfd6','#a84e40','#75603d','#54813d','#e4a951','#849077','#828282','#94979a','#987449','#584b40','#523549','#484b51','#c3e9ed','#3a7eb7','#92724e','#92724e','#92724e','#92724e','#888b90','#888b90','#92724e','#888b90','#836344','#705232','#715133','#7a7976','#3e3842','#a96450','#667c3b','#d7c38e','#386a59'];
 // Original pixel patterns, not Mojang assets. UV inset prevents atlas bleeding.
 function atlas(){
- const cols=8,rows=5,tile=16,canvas=document.createElement('canvas');canvas.width=cols*tile;canvas.height=rows*tile;
+ const cols=8,rows=6,tile=16,canvas=document.createElement('canvas');canvas.width=cols*tile;canvas.height=rows*tile;
  const ctx=canvas.getContext('2d');
  for(let id=0;id<bases.length;id++){
   const ox=id%cols*tile,oy=Math.floor(id/cols)*tile;ctx.fillStyle=bases[id];ctx.fillRect(ox,oy,tile,tile);
   for(let y=0;y<tile;y++)for(let x=0;x<tile;x++){const v=((x*37+y*73+id*101)^(x*y*13))%9;ctx.fillStyle=v<4?'rgba(0,0,0,.12)':'rgba(255,255,255,.09)';ctx.fillRect(ox+x,oy+y,1,1);}
-  if([1,9,16,18].includes(id)){ctx.fillStyle='rgba(0,0,0,.28)';for(let y=0;y<16;y+=5){ctx.fillRect(ox,oy+y,16,1);for(let x=(y%2)*5;x<16;x+=8)ctx.fillRect(ox+x,oy+y,1,5);}}
+  if([1,9,16,18,36,37,38,40,41].includes(id)){ctx.fillStyle='rgba(0,0,0,.28)';for(let y=0;y<16;y+=5){ctx.fillRect(ox,oy+y,16,1);for(let x=(y%2)*5;x<16;x+=8)ctx.fillRect(ox+x,oy+y,1,5);}}
   if(id===19){for(let k=0;k<7;k++){ctx.fillStyle=['#794335','#475649','#a38b4d'][k%3];ctx.fillRect(ox+k*2,oy+2,k%2+1,11);}ctx.fillStyle='#61412e';ctx.fillRect(ox,oy+8,16,2);}
+  if([2,17].includes(id)){
+   for(let k=0;k<10;k++){const x=(k*7)%15,y=(k*11)%15;ctx.fillStyle=k%2?'#686867':'#94958e';ctx.fillRect(ox+x,oy+y,Math.min(16-x,2+k%3),2);}
+  }
+  if(id===15){for(let k=0;k<14;k++){ctx.fillStyle=k%2?'#fff0aa':'#f6c668';ctx.fillRect(ox+k*7%15,oy+k*11%15,2,2);}}
+  if(id===14||id===39){for(let k=0;k<28;k++){ctx.fillStyle=k%3?'#476d39':'#73934b';ctx.fillRect(ox+k*3%15,oy+k*7%15,2,2);}}
   if(id===33){ctx.fillStyle='#659346';ctx.fillRect(ox,oy,16,4);for(let k=0;k<16;k+=3)ctx.fillRect(ox+k,oy+4,2,k%4);}
   if(id===34){ctx.strokeStyle='#a88a55';for(let k=1;k<8;k+=2)ctx.strokeRect(ox+k,oy+k,15-k*2,15-k*2);}
   if(id===23){ctx.fillStyle='#ebffff';ctx.fillRect(ox+3,oy+5,5,1);ctx.fillRect(ox+5,oy+4,5,1);}
@@ -55,8 +60,16 @@ function shape(id){
  if(id===24)return [[0,0,0,1,.89,1]];
  return cube;
 }
-const shapes=bases.map((_,id)=>shape(id));
+function boxesFor(id){
+ if(id>=33&&id<=36)return shape(id-8).map(([x,y,z,X,Y,Z])=>[x,1-Y,z,X,1-y,Z]);
+ if(id===37||id===38)return shape(id===37?31:32).map(([x,y,z,X,Y,Z])=>[z,y,x,Z,Y,X]);
+ return shape(id);
+}
+const shapes=Array.from({length:45},(_,id)=>boxesFor(id));
 function tileFor(id,normal){
+ if(id>=39)return id-3;
+ if(id===37||id===38)return id===37?31:32;
+ if(id>=33)return 25;
  if(id===4)return normal[1]===1?4:normal[1]===-1?35:33;
  if(id===13&&normal[1])return 34;
  return id;
@@ -78,7 +91,7 @@ function makeModel(data){
   const batches=materials.map(()=>({positions:[],normals:[],colors:[],uvs:[],indices:[]}));
   for(let y=0;y<h;y++)for(let z=z0;z<Math.min(d,z0+16);z++)for(let x=x0;x<Math.min(w,x0+16);x++){
    const id=at(x,y,z);if(!id)continue;
-   if(id>=bases.length)throw Error('Material no disponible');
+   if(id>=shapes.length)throw Error('Material no disponible');
    const {positions,normals,colors,uvs,indices}=batches[id===23?1:id===24?2:0];
    for(const box of shapes[id])for(const [normal,corners] of faces){
     const axis=normal.findIndex(value=>value!==0),positive=normal[axis]>0;
@@ -90,7 +103,7 @@ function makeModel(data){
      const local=corner.map((value,i)=>box[i+(value?3:0)]);
      positions.push(x+local[0],y+local[1],z+local[2]);normals.push(...normal);
      const u=axis===0?local[2]:local[0],v=axis===1?local[2]:local[1];
-     uvs.push((tile%8+.02+.96*u)/8,1-(Math.floor(tile/8)+.98-.96*v)/5);
+     uvs.push((tile%8+.02+.96*u)/8,1-(Math.floor(tile/8)+.98-.96*v)/6);
      let shade=1;
      for(let k=0;k<3;k++)if(k!==axis){
       const offset=[...normal];offset[k]=corner[k]?1:-1;
@@ -214,7 +227,7 @@ async function projectAction(action){
 for(const [id,action] of Object.entries({openProject:'open',rename:'rename',delete:'delete',duplicate:'duplicate',undo:'undo',redo:'redo',history:'history'})){
  $(id).onclick=()=>projectAction(action).catch(e=>setStatus(e.message,true));
 }
-$('zones').onclick=()=>saveBlob(new Blob([JSON.stringify({revision:lastView.revision,origin:[0,0,0],spawn:lastView.spawn,zones:lastView.zones},null,2)],{type:'application/json'}),'coordenadas-'+lastView.revision.slice(0,12)+'.json');
+$('zones').onclick=()=>saveBlob(new Blob([JSON.stringify({revision:lastView.revision,origin:[0,0,0],spawn:lastView.spawn,exits:lastView.exits,zones:lastView.zones},null,2)],{type:'application/json'}),'coordenadas-'+lastView.revision.slice(0,12)+'.json');
 $('cancelJob').onclick=()=>{if(activeJob)api('/api/studio/jobs/'+activeJob+'/cancel',{}).catch(e=>setStatus(e.message,true));};
 api('/api/health').then(r=>r.json()).then(async d=>{$('connection').textContent='En línea';$('connection').parentElement.classList.add('ready');if(d.automatic){const o=$('mode').options[1];o.disabled=false;o.textContent='Detallado';$('mode').value='automatic';}updateMode();privateProjects=!!d.projects;$('projectsPanel').hidden=!privateProjects;
  if(privateProjects){

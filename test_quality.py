@@ -73,3 +73,16 @@ class QualityTests(unittest.TestCase):
             dict(kind="gable_z",start=[4,2,4],end=[18,8,14],block=3),
             dict(kind="fill",start=[6,2,9],end=[6,9,9],block=0)]})
         with self.assertRaisesRegex(ValueError,"perforada"): inspect(build_plan(plan),plan)
+
+    def test_complete_measured_empty_hall_and_missing_zones(self):
+        from planner import complete
+        from procedural import revision
+        plan=Plan.model_validate({"title":"Puerto","size":64,"height":20,"operations":[
+            dict(kind="walls",start=[25,1,21],end=[37,6,34],block=1),
+            dict(kind="gable_z",start=[24,7,20],end=[38,12,35],block=3)]})
+        repaired,scene,count=complete(plan,build_plan(plan),"HCF sin tiendas")
+        self.assertGreater(count,0)
+        self.assertNotIn("shop",scene["zones"])
+        self.assertEqual(len(scene["zones"]),5)
+        self.assertEqual(scene["blocks"][(1*64+21)*64+31],0)
+        self.assertEqual(revision(scene),revision(build_plan(repaired)))

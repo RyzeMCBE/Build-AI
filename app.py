@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 import logging
 import projects
+from planner import complete
 from quality import hcf_checks, inspect
 from pathlib import Path
 from base64 import b64encode
@@ -206,7 +207,9 @@ def _run_job(job_id,data,provider):
             try:
                 scene=build_plan(plan)
                 stage("Validación de accesos y zonas")
+                plan,scene,repairs=complete(plan,scene,data.description)
                 report=inspect(scene,plan)
+                report["plan_repairs"]=repairs
                 hcf_checks(scene,data.description)
                 break
             except ValueError as exc:
@@ -216,7 +219,7 @@ def _run_job(job_id,data,provider):
         stage("Guardado de la revisión")
         result={"size":scene["size"],"palette":scene["palette"],"non_air":scene["non_air"],
                 "blocks_b64":b64encode(scene["blocks"]).decode("ascii"),"zones":scene["zones"],
-                "quality":report,"spawn":scene.get("spawn"),"revision":revision(scene),"plan":plan.model_dump(),
+                "quality":report,"exits":scene.get("exits",[]),"spawn":scene.get("spawn"),"revision":revision(scene),"plan":plan.model_dump(),
                 "description":data.description}
         with _jobs_lock:
             if cancel.is_set(): raise InterruptedError()

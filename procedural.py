@@ -21,6 +21,11 @@ PALETTE = [
     *[f"minecraft:stone_brick_slab[type={half},waterlogged=false]" for half in ("bottom","top")],
     "minecraft:spruce_fence[east=true,north=false,south=false,west=true,waterlogged=false]",
     "minecraft:stone_brick_wall[east=low,north=none,south=none,up=true,west=low,waterlogged=false]",
+    *[f"minecraft:spruce_stairs[facing={d},half=top,shape=straight,waterlogged=false]" for d in ("north","south","east","west")],
+    "minecraft:spruce_fence[east=false,north=true,south=true,west=false,waterlogged=false]",
+    "minecraft:stone_brick_wall[east=none,north=low,south=low,up=true,west=none,waterlogged=false]",
+    "minecraft:cracked_stone_bricks", "minecraft:polished_blackstone_bricks", "minecraft:bricks",
+    "minecraft:moss_block", "minecraft:cut_sandstone", "minecraft:dark_prismarine",
 ]
 THEMES = {
     "nordic": (1, 3, 6, 8), "medieval": (1, 7, 6, 2),

@@ -99,6 +99,7 @@ def station(v, start, end, material, kind):
         v.box(x+2,y+1,Z-1,X-2,y+2,Z-1,7)
     for a in (x+2,X-2):
         v.box(a,y+1,cz,a,y+1,cz,STATIONS[kind])
+    v.box(x,eave,cz,X,eave,cz,6)
     v.box(cx,eave,cz,cx,eave,cz,15)
     return [[a,y+2,cz] for a in (x+2,X-2)]
 
@@ -114,9 +115,9 @@ def ornament(v, start, end, material, kind):
         v.box(x,y,z,X,y,Z,material)
         if Y == y: return
         if X-x >= Z-z:
-            for c in (z,Z): v.box(x,y+1,c,X,Y,c,material)
+            for c in (z,Z): v.box(x,y+1,c,X,y+1,c,31)
         elif Y>y:
-            for a in (x,X): v.box(a,y+1,z,a,Y,Z,material)
+            for a in (x,X): v.box(a,y+1,z,a,y+1,Z,37)
         return
     for a in range(x,X+1):
         u=(2*a-x-X)/(X-x+1)
