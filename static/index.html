@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<html lang="es">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Build-AI | Vista de prueba</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#111827;color:#e5e7eb;font:15px system-ui}header{padding:15px 20px;border-bottom:1px solid #334155;font-weight:bold}main{display:grid;grid-template-columns:300px 1fr;height:calc(100dvh - 55px)}aside{padding:20px;overflow:auto;border-right:1px solid #334155}#view{position:relative;min-width:0;min-height:300px}canvas{display:block;touch-action:none}button{background:#166534;border:0;border-radius:8px;padding:12px;color:white;cursor:pointer;width:100%;font-weight:bold}button:disabled{opacity:.5}p{line-height:1.5;color:#b6c2d4}#status{color:#a7f3d0} @media(max-width:700px){main{grid-template-columns:1fr;grid-template-rows:auto minmax(350px,1fr);height:auto}aside{border-right:0}#view{height:65dvh}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.176.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.176.0/examples/jsm/"}}</script>
+</head><body><header>BUILD-AI · Minecraft Construction Studio</header>
+<main><aside><h2>Escena de prueba</h2><p>Primera verificación del visor y del exportador. La IA y las texturas Minecraft todavía no están integradas.</p><p id="status" role="status">Cargando visor...</p><p>Arrastra para rotar. Usa la rueda o dos dedos para acercar y alejar.</p><button id="download" disabled>Confirmar y exportar demo</button><p>Archivo Sponge v2 experimental. Prueba en un mundo separado.</p></aside><section id="view" aria-label="Visor 3D"></section></main>
+<script type="module" src="/static/viewer.js"></script></body></html>
