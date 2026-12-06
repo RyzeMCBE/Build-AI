@@ -10,13 +10,18 @@ const camera=new THREE.PerspectiveCamera(50,1,.1,1200);
 camera.position.set(160,100,160);
 const renderer=new THREE.WebGLRenderer({antialias:true});
 renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));view.append(renderer.domElement);
+renderer.shadowMap.enabled=true;renderer.shadowMap.autoUpdate=false;
+renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+let dirty=true,walking=false;
 const controls=new OrbitControls(camera,renderer.domElement);
 controls.enableDamping=true;controls.minDistance=1;controls.maxDistance=650;
 scene.add(new THREE.HemisphereLight(0xffffff,0x78806c,1.8));
 const sun=new THREE.DirectionalLight(0xffffff,1.8);sun.position.set(-80,150,100);scene.add(sun);
-const resize=()=>{const w=view.clientWidth,h=view.clientHeight;if(!w||!h)return;renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix();};
+sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);sun.shadow.bias=-.0005;scene.add(sun.target);
+controls.addEventListener('change',()=>{dirty=true;});
+const resize=()=>{dirty=true;const w=view.clientWidth,h=view.clientHeight;if(!w||!h)return;renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix();};
 new ResizeObserver(resize).observe(view);resize();
-renderer.setAnimationLoop(()=>{controls.update();renderer.render(scene,camera);});
+renderer.setAnimationLoop(()=>{controls.update();if(dirty){renderer.render(scene,camera);dirty=false;}});
 const bases=['#000000','#888b90','#777b80','#92724e','#679c43','#e3b82b','#553c2c','#b79a65','#a2a2a0','#42464f','#863c58','#e3dfd6','#a84e40','#75603d','#54813d','#e4a951','#849077','#828282','#94979a','#987449','#584b40','#523549','#484b51','#c3e9ed','#3a7eb7','#92724e','#92724e','#92724e','#92724e','#888b90','#888b90','#92724e','#888b90','#836344','#705232','#715133'];
 // Original pixel patterns, not Mojang assets. UV inset prevents atlas bleeding.
 function atlas(){
@@ -100,7 +105,7 @@ function makeModel(data){
    if(!positions.length)return;
    const g=new THREE.BufferGeometry();
    for(const [key,values,width] of [['position',positions,3],['normal',normals,3],['color',colors,3],['uv',uvs,2]])g.setAttribute(key,new THREE.Float32BufferAttribute(values,width));
-   g.setIndex(indices);g.computeBoundingSphere();group.add(new THREE.Mesh(g,materials[i]));
+   g.setIndex(indices);g.computeBoundingSphere();const mesh=new THREE.Mesh(g,materials[i]);mesh.castShadow=i===0;mesh.receiveShadow=true;group.add(mesh);
   });
  }
  return group;
@@ -108,7 +113,12 @@ function makeModel(data){
 function cameraView(kind='orbit'){
  if(!model||!lastView)return;
  const [w,h,d]=lastView.size,span=Math.max(w,d,h),center=new THREE.Vector3(w/2,h*.22,d/2);
+ walking=kind==='walk';controls.enablePan=!walking;dirty=true;
  controls.target.copy(center);
+ sun.position.set(center.x-span*.65,h+span,center.z+span*.65);
+ sun.target.position.copy(center);
+ Object.assign(sun.shadow.camera,{left:-span,right:span,top:span,bottom:-span,far:span*4});
+ sun.shadow.camera.updateProjectionMatrix();renderer.shadowMap.needsUpdate=true;
  if(kind==='walk'){const [x,y,z]=lastView.spawn||[w/2,1,d/2];camera.position.set(x+.5,y+1.62,z+.5);controls.target.set(x+.5,y+1.62,z+5);}
  else if(kind==='top')camera.position.set(w/2,span*1.65,d/2+.01);
  else if(kind==='front')camera.position.set(w/2,h*.5,d/2+span*1.65);
@@ -116,6 +126,17 @@ function cameraView(kind='orbit'){
  controls.update();
 }
 for(const id of ['orbit','top','front','walk','reset'])$(id).onclick=()=>{cameraView(id==='reset'?'orbit':id);for(const k of ['orbit','top','front','walk']){$(k).classList.toggle('active',k===(id==='reset'?'orbit':id));$(k).setAttribute('aria-pressed',String(k===(id==='reset'?'orbit':id)));}};
+function walk(step,side=0){
+ if(!walking)return;
+ const forward=camera.getWorldDirection(new THREE.Vector3());forward.y=0;forward.normalize();
+ const delta=forward.clone().multiplyScalar(step).add(new THREE.Vector3(-forward.z,0,forward.x).multiplyScalar(side));
+ camera.position.add(delta);controls.target.add(delta);dirty=true;
+}
+window.addEventListener('keydown',e=>{
+ if(!walking||['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName))return;
+ const moves={w:[1,0],s:[-1,0],a:[0,1],d:[0,-1],ArrowUp:[1,0],ArrowDown:[-1,0]};
+ if(moves[e.key]){e.preventDefault();walk(...moves[e.key]);}
+});
 function spec(){return {size:Number($('size').value),height:Number($('height').value),theme:$('theme').value,seed:Number($('seed').value),...Object.fromEntries(flags.map(k=>[k,$(k).checked]))};}
 
 function setStatus(message,error=false){status.textContent=message;status.parentElement.classList.toggle('error',error);}
@@ -141,8 +162,8 @@ form.onsubmit=async e=>{e.preventDefault();if(busy)return;try{applyText();if(!fo
 $('previewPlan').onclick=async()=>{if(busy)return;try{const file=$('planFile').files[0];if(!file||file.size>180000)throw Error('Selecciona un plano válido de hasta 180 KB.');start();const plan=JSON.parse(await file.text());display(await (await api(privateProjects?'/api/studio/save-preview':'/api/architect/preview',privateProjects?{plan}:plan)).json());}catch(e){setStatus(e.message,true);}finally{finish();}};
 function saveBlob(blob,name){const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);}
 download.onclick=async()=>{if(!approved||busy||!confirm('¿Exportar la revisión que estás viendo?'))return;const a=approved;download.disabled=true;busy=true;try{const r=a.project_id?await api('/api/studio/projects/'+a.project_id,{action:'export',name:a.revision}):await api(a.plan?'/api/architect/export':'/api/export',a.plan?{plan:a.plan,revision:a.revision}:{spec:a.spec,revision:a.revision});if(r.headers.get('X-Build-Revision')!==a.revision)throw Error('Revisión incorrecta');saveBlob(await r.blob(),'build-'+a.revision.slice(0,12)+'.schem');setStatus('Archivo exportado.');}catch(e){setStatus(e.message,true);}finally{busy=false;download.disabled=!approved;}};
-$('zoomIn').onclick=()=>{camera.position.sub(controls.target).multiplyScalar(.8).add(controls.target);controls.update();};
-$('zoomOut').onclick=()=>{camera.position.sub(controls.target).multiplyScalar(1.25).add(controls.target);controls.update();};
+$('zoomIn').onclick=()=>{if(walking){walk(1);return;}camera.position.sub(controls.target).multiplyScalar(.8).add(controls.target);controls.update();};
+$('zoomOut').onclick=()=>{if(walking){walk(-1);return;}camera.position.sub(controls.target).multiplyScalar(1.25).add(controls.target);controls.update();};
 $('fullscreen').onclick=()=>{const v=$('viewport');if(document.fullscreenElement){document.exitFullscreen();return;}if(v.classList.contains('expanded')){v.classList.remove('expanded');return;}if(v.requestFullscreen)v.requestFullscreen().catch(()=>v.classList.add('expanded'));else v.classList.add('expanded');};
 $('snapshot').onclick=()=>{if(!lastView)return;renderer.render(scene,camera);renderer.domElement.toBlob(b=>{if(b)saveBlob(b,'build-'+lastView.revision.slice(0,12)+'.png');},'image/png');};
 async function refreshProjects(selected){

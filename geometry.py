@@ -72,7 +72,26 @@ def station(v, start, end, material, kind):
             v.box(a,y+1,c,a,eave,c,13)
             v.box(a,y+1,c,a,y+1,c,18)
     v.hollow(x,eave,z,X,eave,Z,6)
-    roof(v,start=(x,eave+1,z),end=(X,Y,Z),material=material,kind="gable_x")
+    if kind=="npcs":
+        for a in (x,X):
+            v.box(a,eave+1,z,a,eave+1,Z,18)
+        for c in range(z,Z+1,2):
+            v.box(x,eave+1,c,X,eave+1,c,6)
+    elif kind=="crates":
+        roof(v,(x,eave+1,z),(X,Y,Z),material,"pyramid")
+        v.box(cx,Y,cz,cx,Y,cz,5)
+    else:
+        roof(v,(x,eave+1,z),(X,Y,Z),material,"gable_x")
+    if kind=="enchant":
+        for c in (z+1,Z-1):
+            v.box(x+1,y+1,c,x+2,y+2,c,19)
+    if kind=="repair":
+        v.box(X-1,y+1,Z-1,X-1,Y,Z-1,2)
+    if kind=="shop":
+        for a in range(x+1,X):
+            v.box(a,eave,z,a,eave,z,12 if a%2 else 11)
+    if kind=="potions":
+        v.box(x+1,eave,z+1,x+1,eave,Z-1,23)
     if kind in ("shop","repair","enchant","potions"):
         for a in (x+1,X-1):
             v.box(a,y+1,z+2,a,y+2,Z-2,3)
@@ -117,3 +136,52 @@ def ornament(v, start, end, material, kind):
             else:
                 low=y
             v.box(a,low,c,a,top,c,material)
+
+
+def feature(v,start,end,material,kind):
+    x,y,z=start
+    X,Y,Z=end
+    cx,cz=(x+X)//2,(z+Z)//2
+    if min(X-x,Z-z)<4 or Y-y<3:
+        raise ValueError(f"{kind}: se necesita al menos 5 × 4 × 5")
+    if kind=="fountain" or kind=="pond":
+        for a in range(x,X+1):
+            for c in range(z,Z+1):
+                r=((a-(X+x)/2)/((X-x+1)/2))**2+((c-(Z+z)/2)/((Z-z+1)/2))**2
+                if r<=1:
+                    v.box(a,y,c,a,y,c,material)
+                    v.box(a,y+1,c,a,y+1,c,24 if r<.52 else material)
+        if kind=="fountain":
+            v.box(cx,y+1,cz,cx,Y-1,cz,material)
+            v.box(cx-1,Y-1,cz-1,cx+1,Y-1,cz+1,material)
+            v.box(cx,Y,cz,cx,Y,cz,24)
+    elif kind=="staircase":
+        for a in range(x,X+1):
+            top=y+round((Y-y)*(a-x)/(X-x))
+            v.box(a,y,z,a,top,Z,material)
+            v.box(a,top,z,a,top,Z,27)
+    elif kind=="buttress":
+        for a in range(x,X+1):
+            top=Y-round((Y-y)*(a-x)/(X-x))
+            v.box(a,y,z,a,top,Z,material)
+    elif kind=="hall":
+        if min(X-x,Z-z)<8 or Y-y<7: raise ValueError("Sala: mínimo 9 × 8 × 9")
+        eave=y+max(4,(Y-y)*2//3)
+        v.box(x,y,z,X,y,Z,7)
+        v.hollow(x+1,y+1,z+1,X-1,eave,Z-1,material)
+        for c in (z+1,Z-1):
+            v.box(cx-1,y+1,c,cx+1,y+3,c,0)
+            v.box(cx,y+4,c,cx,y+4,c,18)
+        for a in (x+1,X-1):
+            for c in range(z+3,Z-2,4):
+                v.box(a,y+2,c,a,y+3,c+1,23)
+                outside=x if a==x+1 else X
+                v.box(outside,y+1,c-1,outside,eave,c-1,18)
+            inner=a+1 if a==x+1 else a-1
+            v.box(inner,y+1,z+2,inner,y+2,z+2,19)
+            v.box(inner,y+1,cz,inner,y+1,cz,29)
+            v.box(inner,y+1,Z-2,inner,y+1,Z-2,20)
+        for c in range(z+2,Z-1,5):
+            v.box(x+1,eave,c,X-1,eave,c,13)
+            v.box(cx,eave-1,c,cx,eave-1,c,15)
+        roof(v,(x,eave+1,z),(X,Y,Z),6,"gable_z")

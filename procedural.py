@@ -1,5 +1,5 @@
 """Bounded, deterministic HCF spawn generation without external services."""
-from geometry import roof as build_roof, tree, station
+from geometry import roof as build_roof, tree, station, feature, ornament
 import hashlib
 import json
 import random
@@ -152,6 +152,15 @@ def generate(spec: Spec):
             zones[kind]=station(v,(x-p,0,z-p),(x+p,8,z+p),roof,kind)
             if spec.roads:
                 box(x-1,0,min(z,c),x+1,0,max(z,c),path)
+    if spec.trees:
+        for sx in (-1,1):
+            for sz in (-1,1):
+                # Raised garden terraces inside the perimeter, away from halls and axial paths.
+                x,z=c+sx*(c-11),c+sz*(n//4)
+                rad=max(2,n//32)
+                ornament(v,(x-rad,1,z-rad),(x+rad,2+rad//2,z+rad),4,"hill")
+                if n>=96:
+                    feature(v,(x-3,1,z-3),(x+3,4,z+3),8,"fountain" if sx==sz else "pond")
     if spec.trees:
         for sx in (-1,1):
             for sz in (-1,1):

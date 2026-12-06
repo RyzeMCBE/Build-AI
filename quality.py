@@ -50,3 +50,34 @@ def hcf_checks(scene, description):
                     queue.append((a,b,c))
                 break
     raise ValueError(f"Desde el spawn se alcanzan {len(exits)} bordes; quedan {len(remaining)} plataformas inaccesibles")
+
+
+def inspect(scene,plan):
+    """Check roof envelopes after all edits; allow glass skylights and chimneys."""
+    w,h,d=scene["size"]
+    layer=w*d
+    blocks=scene["blocks"]
+    roofs=0
+    for op in plan.operations:
+        if op.kind not in ("gable_x","gable_z","pyramid") or op.block==0: continue
+        x,y,z=op.start
+        X,Y,Z=op.end
+        for a in range(x,X+1):
+            for c in range(z,Z+1):
+                base=c*w+a
+                if not any(blocks[b*layer+base] for b in range(y,Y+1)):
+                    raise ValueError(f"Cubierta perforada en {a},{c}; revisa las operaciones posteriores")
+        roofs+=1
+    # Quality indicators are advisory: levitating builds and open gardens can be intentional.
+    above_ground=bytearray(layer)
+    isolated=0
+    for i in range(layer,len(blocks)):
+        if not blocks[i]: continue
+        base=i%layer
+        above_ground[base]=1
+        if blocks[i-layer] or (i+layer<len(blocks) and blocks[i+layer]): continue
+        x,z=base%w,base//w
+        if not ((x and blocks[i-1]) or (x+1<w and blocks[i+1]) or
+                (z and blocks[i-w]) or (z+1<d and blocks[i+w])):
+            isolated+=1
+    return {"roof_envelopes":roofs,"isolated_blocks":isolated,"footprint_percent":round(100*sum(above_ground)/layer)}

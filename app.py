@@ -1,6 +1,6 @@
 import logging
 import projects
-from quality import hcf_checks
+from quality import hcf_checks, inspect
 from pathlib import Path
 from base64 import b64encode
 from typing import Literal
@@ -18,7 +18,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.gzip import GZipMiddleware
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, ValidationError
 from engine import demo, sponge_v2
 from procedural import Spec, generate, revision
 
@@ -199,6 +199,7 @@ def _run_job(job_id,data,provider):
             try:
                 scene=build_plan(plan)
                 stage("Validación de accesos y zonas")
+                report=inspect(scene,plan)
                 hcf_checks(scene,data.description)
                 break
             except ValueError as exc:
@@ -208,7 +209,7 @@ def _run_job(job_id,data,provider):
         stage("Guardado de la revisión")
         result={"size":scene["size"],"palette":scene["palette"],"non_air":scene["non_air"],
                 "blocks_b64":b64encode(scene["blocks"]).decode("ascii"),"zones":scene["zones"],
-                "spawn":scene.get("spawn"),"revision":revision(scene),"plan":plan.model_dump(),
+                "quality":report,"spawn":scene.get("spawn"),"revision":revision(scene),"plan":plan.model_dump(),
                 "description":data.description}
         with _jobs_lock:
             if cancel.is_set(): raise InterruptedError()
@@ -220,7 +221,7 @@ def _run_job(job_id,data,provider):
         logging.getLogger(__name__).warning("Generation failed job=%s type=%s",job_id,type(exc).__name__)
         with _jobs_lock:
             _jobs[job_id].update(state="cancelled" if cancel.is_set() else "error",
-                error=str(exc) if isinstance(exc,ValueError) and not isinstance(exc,__import__('pydantic').ValidationError) else "No se pudo completar el diseño.")
+                error=str(exc) if isinstance(exc,ValueError) and not isinstance(exc,ValidationError) else "No se pudo completar el diseño.")
     finally:
         with _jobs_lock:
             _cancel.pop(job_id,None)

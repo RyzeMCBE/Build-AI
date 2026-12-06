@@ -1,12 +1,12 @@
 """Untrusted architectural plans are data, never executable code."""
 import json
 from typing import Literal, get_args
-from geometry import STATIONS, ornament, roof, station
+from geometry import STATIONS, feature, ornament, roof, station
 from pydantic import BaseModel, ConfigDict, Field
 from procedural import PALETTE, Volume
 
 Kind = Literal["fill","walls","cylinder","ring","pyramid","gable_x","gable_z","ellipsoid",
-               "arch","vault","dome","hill","diagonal","bridge","tree",
+               "arch","vault","dome","hill","diagonal","bridge","tree","hall","fountain","pond","staircase","buttress",
                "crates","npcs","shop","repair","enchant","potions"]
 KINDS = get_args(Kind)
 
@@ -46,6 +46,8 @@ ellipsoid: elipsoide sólido para copas o esculturas.
 arch/vault: arco o bóveda con vano en X y profundidad en Z. dome: cúpula hueca.
 hill: loma elipsoidal para terreno o roca; diagonal: muro desde start a end.
 bridge: tablero con barandas en su eje largo. tree: árbol ramificado, block es follaje.
+hall: sala amueblada con accesos por Z, ventanas y vigas; mínimo 9x8x9.
+fountain, pond: agua contenida. staircase: escalera ascendente hacia X; buttress: contrafuerte.
 crates, npcs, shop, repair, enchant, potions: pabellones equipados, entrada por Z mínimo
 y máximo, block es cubierta. Reserva una caja exclusiva de al menos 7x6x7, suelo en start.y.
 Para spawn HCF usa las seis operaciones salvo exclusiones expresas; distribuye según la
@@ -92,6 +94,8 @@ def build_plan(plan: Plan):
             v.hollow(x,y,z,X,Y,Z,b)
         elif op.kind in ("pyramid","gable_x","gable_z"):
             roof(v,op.start,op.end,b,op.kind)
+        elif op.kind in ("hall","fountain","pond","staircase","buttress"):
+            feature(v,op.start,op.end,b,op.kind)
         elif op.kind in STATIONS:
             if not b: raise ValueError("El pabellón necesita material de cubierta")
             zones.setdefault(op.kind,[]).extend(station(v,op.start,op.end,b,op.kind))
