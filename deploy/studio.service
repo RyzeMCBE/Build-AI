@@ -1,0 +1,23 @@
+[Unit]
+Description=Build Studio
+After=network-online.target
+Wants=network-online.target
+[Service]
+Type=simple
+User=buildstudio
+Group=buildstudio
+WorkingDirectory=/opt/Build-AI
+Environment=HOME=/var/lib/buildstudio
+Environment=PATH=/var/lib/buildstudio/.local/bin:/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=/etc/build-studio.env
+ExecStart=/opt/Build-AI/.venv/bin/python -m uvicorn app:app --host 127.0.0.1 --port 8765 --proxy-headers --forwarded-allow-ips=127.0.0.1 --workers 1
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/buildstudio
+UMask=0077
+[Install]
+WantedBy=multi-user.target

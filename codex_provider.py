@@ -1,0 +1,59 @@
+"""Private single-owner CLI workflow. Never read or transfer account credentials."""
+import json
+import os
+import signal
+import subprocess
+import tempfile
+from pathlib import Path
+from architect import Plan, prompt_for
+
+def configured():
+    path=os.getenv("BUILD_STUDIO_CODEX")
+    return bool(path and os.path.isabs(path) and os.access(path,os.X_OK)
+                and os.getenv("BUILD_STUDIO_PASSWORD") and os.geteuid()!=0)
+
+def request_plan(description,size,height,previous=None):
+    if not configured():
+        raise RuntimeError("El motor detallado no está configurado.")
+    # Small portable strict output schema; stricter limits are checked by Plan.
+    xyz={"type":"array","items":{"type":"integer"}}
+    operation={"type":"object","additionalProperties":False,
+        "properties":{"kind":{"type":"string","enum":["fill","walls","cylinder","ring","pyramid","gable_x","gable_z","ellipsoid"]},
+                      "start":xyz,"end":xyz,"block":{"type":"integer"}},
+        "required":["kind","start","end","block"]}
+    schema={"type":"object","additionalProperties":False,
+        "properties":{"title":{"type":"string"},"size":{"type":"integer"},"height":{"type":"integer"},
+                      "operations":{"type":"array","items":operation}},
+        "required":["title","size","height","operations"]}
+    with tempfile.TemporaryDirectory(prefix="studio-") as directory:
+        folder=Path(directory)
+        schema_path=folder/"schema.json"
+        schema_path.write_text(json.dumps(schema),encoding="utf-8")
+        output=folder/"plan.json"
+        prompt=prompt_for(description,size,height,previous)
+        prompt+="\nProduce solo datos JSON. No uses herramientas, archivos, shell, red ni otros servicios. No ejecutes acciones. Verifica coordenadas y presupuesto."
+        env={k:v for k,v in os.environ.items() if k in ("HOME","PATH","LANG","LC_ALL","CODEX_HOME","SSL_CERT_FILE","SSL_CERT_DIR")}
+        args=[os.environ["BUILD_STUDIO_CODEX"],"-a","never","exec",
+              "--sandbox","read-only","--skip-git-repo-check","--ephemeral",
+              "-c",'model_reasoning_effort="medium"',
+              "--output-schema",str(schema_path),"--output-last-message",str(output),"-"]
+        try:
+            with subprocess.Popen(args,cwd=folder,env=env,stdin=subprocess.PIPE,
+                     stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+                     start_new_session=True,text=True) as proc:
+                try:
+                    proc.communicate(prompt,timeout=300)
+                except subprocess.TimeoutExpired:
+                    os.killpg(proc.pid,signal.SIGKILL)
+                    proc.communicate()
+                    raise RuntimeError("El diseño excedió el tiempo máximo. Intenta una descripción más acotada.") from None
+                if proc.returncode!=0 or not output.is_file():
+                    raise RuntimeError("No se pudo generar el diseño. Comprueba la sesión y los límites del motor en la VPS.")
+            if output.stat().st_size>180000:
+                raise ValueError("large result")
+            plan=Plan.model_validate_json(output.read_text(encoding="utf-8"))
+            if (plan.size,plan.height)!=(size,height):
+                raise ValueError("wrong dimensions")
+            return plan
+        except (OSError,ValueError) as exc:
+            raise RuntimeError("El motor no devolvió un plano válido.") from None

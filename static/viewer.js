@@ -3,8 +3,8 @@ import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 const $=id=>document.getElementById(id);
 const flags=['castle','walls','roads','crates','trees'];
 const status=$('status'), view=$('view'), download=$('download'), form=$('config');
-let approved=null,busy=false,model=null;
-const scene=new THREE.Scene();scene.background=new THREE.Color(0x9cc8e7);
+let approved=null,busy=false,model=null,lastView=null;
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x93b2c7);
 const camera=new THREE.PerspectiveCamera(50,1,.1,1200);
 camera.position.set(160,100,160);
 const renderer=new THREE.WebGLRenderer({antialias:true});
@@ -61,111 +61,42 @@ function makeModel(data){
  return group;
 }
 function cameraView(kind='orbit'){
- if(!approved)return;
- const [w,h,d]=approved.size,span=Math.max(w,d,h),center=new THREE.Vector3(w/2,h*.22,d/2);
+ if(!model||!lastView)return;
+ const [w,h,d]=lastView.size,span=Math.max(w,d,h),center=new THREE.Vector3(w/2,h*.22,d/2);
  controls.target.copy(center);
  if(kind==='top')camera.position.set(w/2,span*1.65,d/2+.01);
  else if(kind==='front')camera.position.set(w/2,h*.5,d/2+span*1.65);
  else camera.position.set(w/2+span*.95,h*.35+span*.8,d/2+span*1.05);
  controls.update();
 }
-for(const id of ['orbit','top','front','reset'])$(id).onclick=()=>cameraView(id==='reset'?'orbit':id);
+for(const id of ['orbit','top','front','reset'])$(id).onclick=()=>{cameraView(id==='reset'?'orbit':id);for(const k of ['orbit','top','front']){$(k).classList.toggle('active',k===(id==='reset'?'orbit':id));$(k).setAttribute('aria-pressed',String(k===(id==='reset'?'orbit':id)));}};
 function spec(){return {size:Number($('size').value),height:Number($('height').value),theme:$('theme').value,seed:Number($('seed').value),...Object.fromEntries(flags.map(k=>[k,$(k).checked]))};}
-function dirty(){approved=null;download.disabled=true;status.textContent='Configuración modificada. Genera una nueva vista previa.';}
-form.addEventListener('input',dirty);
-$('random').onclick=()=>{$('seed').value=Math.floor(Math.random()*2147483648);dirty();};
-$('parse').onclick=()=>{
- const t=$('prompt').value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');const found=[];
- const size=t.match(/\b(\d{2,3})\s*[x×]\s*(\d{2,3})\b/);
- if(size){if(size[1]!==size[2]||+size[1]<64||+size[1]>200){$('parseNote').textContent='Solo se admiten tamaños cuadrados de 64 a 200.';return;} $('size').value=size[1];found.push('tamaño');}
- for(const [key,pattern] of [['height',/altura\s*(?:de\s*)?(\d+)/],['seed',/semilla\s*(\d+)/]]){const m=t.match(pattern);if(m){$(key).value=m[1];found.push(key==='height'?'altura':'semilla');}}
- for(const [key,pattern] of [['nordic',/nordic[oa]/],['medieval',/medieval/],['oriental',/oriental|japones/],['dark',/fantasia oscura|gotic[oa]/]])if(pattern.test(t)){$('theme').value=key;found.push('estilo');break;}
- for(const [key,word] of [['castle','castillo'],['walls','murallas'],['roads','caminos|salidas'],['crates','crates'],['trees','arboles|vegetacion']]){
-  const no=new RegExp('(?:sin|quita|elimina)\\s+(?:el |la |los |las )?(?:'+word+')\\b');
-  const yes=new RegExp('\\b(?:'+word+')\\b');
-  if(no.test(t)||yes.test(t)){$(key).checked=!no.test(t);found.push(key);}
- }
- $('parseNote').textContent=found.length?'Aplicado: '+found.join(', ')+'. Revisa los controles; otras instrucciones no se interpretan.':'No se reconocieron parámetros. Usa los controles.';
- if(found.length)dirty();
-};
-async function post(url,payload,extra={}){const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',...extra},body:JSON.stringify(payload)});if(!r.ok){let message='Solicitud fallida ('+r.status+')';try{const j=await r.json();if(typeof j.detail==='string')message=j.detail;else if(Array.isArray(j.detail))message=j.detail.map(x=>x.loc.join('.')+': '+x.msg).join('; ');}catch{}throw Error(message);}return r;}
-form.onsubmit=async e=>{
- e.preventDefault();if(busy)return;busy=true;dirty();const requested=spec();
- $('generate').disabled=true;status.textContent='Generando bloques y malla…';
- try{
-  const data=await (await post('/api/build',requested)).json();
-  if(JSON.stringify(spec())!==JSON.stringify(requested)){status.textContent='La configuración cambió; genera otra vista.';return;}
-  const next=makeModel(data);
-  if(model){scene.remove(model);model.traverse(o=>{if(o.geometry)o.geometry.dispose();});}
-  model=next;scene.add(model);approved=data;cameraView();download.disabled=false;
-  $('stats').textContent=data.size.join(' × ')+' · '+data.non_air.toLocaleString('es')+' bloques · revisión '+data.revision.slice(0,12);
-  status.textContent='Vista lista. Revisa el diseño y confirma para exportar.';
- }catch(e){status.textContent=e.message;}finally{busy=false;$('generate').disabled=false;}
-};
-download.onclick=async()=>{
- if(!approved||busy||!confirm('¿Exportar exactamente la revisión mostrada?'))return;
- const chosen=approved;busy=true;download.disabled=true;
- try{const r=await post(chosen.plan?'/api/architect/export':'/api/export',chosen.plan?{plan:chosen.plan,revision:chosen.revision}:{spec:chosen.spec,revision:chosen.revision});if(r.headers.get('X-Build-Revision')!==chosen.revision)throw Error('Revisión incorrecta');
- const url=URL.createObjectURL(await r.blob()),a=document.createElement('a');a.href=url;a.download='build-ai-'+chosen.revision.slice(0,12)+'.schem';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);status.textContent='Exportación preparada.';
- }catch(e){status.textContent=e.message;}finally{busy=false;download.disabled=!approved;}
-};
 
-let previousPlan=null;
-function architectRequest(){
- if(!form.reportValidity())throw Error('Revisa las dimensiones del formulario');
- const description=$('prompt').value.trim();
- if(!description)throw Error('Escribe qué deseas construir o modificar');
- const {size,height}=spec();
- return {description,size,height,previous:previousPlan&&previousPlan.size===size&&previousPlan.height===height?previousPlan:null};
+function setStatus(message,error=false){status.textContent=message;status.parentElement.classList.toggle('error',error);}
+function updateMode(){const auto=$('mode').value==='automatic';$('modeNote').textContent=auto?'Detallado: interpreta la descripción y diseña cada elemento.':'Rápido: aplica parámetros y reglas predefinidas.';$('modifyWrap').hidden=!(auto&&lastView?.plan);}
+$('mode').onchange=updateMode;
+function applyText(){
+ const t=$('prompt').value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+ const m=t.match(/\b(\d{2,3})\s*[x×]\s*(\d{2,3})\b/);if(m){if(m[1]!==m[2])throw Error('Solo se admiten superficies cuadradas.');$('size').value=m[1];}
+ const h=t.match(/altura\s*(?:de\s*)?(\d+)/);if(h)$('height').value=h[1];
+ for(const [key,rx] of [['nordic',/nordic/],['medieval',/medieval/],['oriental',/oriental|japones/],['dark',/fantasia oscura|gotic/]])if(rx.test(t)){$('theme').value=key;break;}
+ for(const [key,word] of [['castle','castillo'],['walls','murallas'],['roads','caminos|salidas'],['crates','crates'],['trees','arboles|vegetacion']]){const no=new RegExp('(?:sin|quita|elimina)\\s+(?:el |la |los |las )?(?:'+word+')\\b'),yes=new RegExp('\\b(?:'+word+')\\b');if(no.test(t)||yes.test(t))$(key).checked=!no.test(t);}
 }
-$('architectPrompt').onclick=async()=>{
- if(busy)return;
- try{
-  const data=await (await post('/api/architect/prompt',architectRequest())).json();
-  $('architectText').value=data.prompt;$('architectText').hidden=false;$('copyArchitect').hidden=false;
-  status.textContent='Copia las instrucciones en ChatGPT y pega su plano JSON.';
- }catch(e){status.textContent=e.message;}
-};
-$('copyArchitect').onclick=async()=>{
- const el=$('architectText');
- try{if(navigator.clipboard){await navigator.clipboard.writeText(el.value);status.textContent='Instrucciones copiadas.';return;}}catch{}
- el.focus();el.select();el.setSelectionRange(0,el.value.length);
- if(document.execCommand('copy'))status.textContent='Instrucciones copiadas.';
- else status.textContent='Mantén pulsado el texto y selecciona Copiar.';
-};
-$('planJson').addEventListener('input',dirty);
-async function showArchitect(url,payload,headers={}){
- if(busy)return;
- busy=true;dirty();$('generate').disabled=true;$('previewPlan').disabled=true;$('autoBuild').disabled=true;
- status.textContent='Preparando geometría y bloques del plano…';
- const original=$('planJson').value, originalSpec=JSON.stringify(spec());
- try{
-  const data=await (await post(url,payload,headers)).json();
-  if(original!==$('planJson').value||originalSpec!==JSON.stringify(spec()))throw Error('La configuración cambió durante la generación. Vuelve a generar.');
-  const next=makeModel(data);
-  if(model){scene.remove(model);model.traverse(o=>{if(o.geometry)o.geometry.dispose();});}
-  model=next;scene.add(model);approved=data;previousPlan=data.plan;
-  $('planJson').value=JSON.stringify(data.plan,null,2);
-  $('size').value=data.plan.size;$('height').value=data.plan.height;
-  cameraView();download.disabled=false;
-  $('stats').textContent=data.plan.title+' · '+data.size.join(' × ')+' · '+data.non_air.toLocaleString('es')+' bloques · '+data.revision.slice(0,12);
-  status.textContent='Plano validado. Revisa y confirma para exportar.';
- }catch(e){status.textContent=e.message;}finally{busy=false;$('generate').disabled=false;$('previewPlan').disabled=false;$('autoBuild').disabled=false;}
-}
-$('previewPlan').onclick=()=>{
- try{
-  let raw=$('planJson').value.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'');
-  showArchitect('/api/architect/preview',JSON.parse(raw));
- }catch(e){status.textContent='JSON inválido: '+e.message;}
-};
-fetch('/api/health').then(r=>r.json()).then(d=>{if(d.automatic&&location.protocol==='https:')$('autoPanel').hidden=false;}).catch(()=>{});
-$('autoBuild').onclick=()=>{
- if(busy)return;
- try{
-  if(location.protocol!=='https:')throw Error('Se requiere HTTPS');
-  const request=architectRequest(),token=$('adminToken').value;
-  if(!token)throw Error('Escribe el token de administrador');
-  if(!confirm('Esta solicitud utiliza la API de pago de OpenAI. ¿Continuar?'))return;
-  showArchitect('/api/architect/automatic',request,{'X-Build-AI-Token':token});
- }catch(e){status.textContent=e.message;}
-};
+document.querySelectorAll('[data-example]').forEach(b=>b.onclick=()=>{$('prompt').value=b.dataset.example;try{applyText();}catch(e){setStatus(e.message,true);}});
+$('random').onclick=()=>{$('seed').value=Math.floor(Math.random()*2147483648);};
+async function api(url,payload){const r=await fetch(url,{...(payload===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json','X-Studio-Request':'1'},body:JSON.stringify(payload)}),cache:'no-store'});if(!r.ok){let msg='Solicitud fallida ('+r.status+')';try{const j=await r.json();if(typeof j.detail==='string')msg=j.detail;}catch{}throw Error(msg);}return r;}
+let clock=null;
+function start(){busy=true;download.disabled=true;$('generate').disabled=true;$('previewPlan').disabled=true;$('loading').hidden=false;$('generateText').textContent='Generando…';const then=Date.now();$('elapsed').textContent='0 s';clock=setInterval(()=>$('elapsed').textContent=Math.floor((Date.now()-then)/1000)+' s',1000);setStatus('Procesando el diseño…');}
+function finish(){busy=false;clearInterval(clock);$('loading').hidden=true;$('generate').disabled=false;$('previewPlan').disabled=false;download.disabled=!approved;$('generateText').textContent='Generar diseño';}
+function display(data){const next=makeModel(data);if(model){scene.remove(model);model.traverse(o=>{if(o.geometry)o.geometry.dispose();});}model=next;scene.add(model);approved=lastView=data;$('empty').hidden=true;$('snapshot').disabled=false;$('projectTitle').textContent=data.plan?.title||'Diseño rápido';$('stats').textContent=data.size.join(' × ')+' · '+data.non_air.toLocaleString('es')+' bloques';$('revision').textContent=data.revision.slice(0,12);cameraView();updateMode();setStatus('Diseño listo. Explóralo o exporta la revisión actual.');}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function waitJob(id){for(let n=0;n<180;n++){const job=await (await api('/api/studio/jobs/'+id)).json();if(job.state==='ready')return job.result;if(job.state==='error')throw Error(job.error);await sleep(2000);}throw Error('El trabajo sigue en proceso o agotó el tiempo de espera.');}
+form.onsubmit=async e=>{e.preventDefault();if(busy)return;try{applyText();if(!form.reportValidity())return;const s=spec(),description=$('prompt').value.trim(),auto=$('mode').value==='automatic';if(!description)throw Error('Escribe una descripción.');const previous=$('modify').checked?lastView?.plan:null;if(previous&&(previous.size!==s.size||previous.height!==s.height))throw Error('Para modificar conserva las dimensiones originales.');start();let data;if(auto){const job=await (await api('/api/studio/generate',{description,size:s.size,height:s.height,previous:previous||null})).json();data=await waitJob(job.id);}else{data=await (await api('/api/build',s)).json();}display(data);}catch(e){setStatus(e.message,true);}finally{finish();}};
+$('previewPlan').onclick=async()=>{if(busy)return;try{const file=$('planFile').files[0];if(!file||file.size>180000)throw Error('Selecciona un plano válido de hasta 180 KB.');start();display(await (await api('/api/architect/preview',JSON.parse(await file.text()))).json());}catch(e){setStatus(e.message,true);}finally{finish();}};
+function saveBlob(blob,name){const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);}
+download.onclick=async()=>{if(!approved||busy||!confirm('¿Exportar la revisión que estás viendo?'))return;const a=approved;download.disabled=true;busy=true;try{const r=await api(a.plan?'/api/architect/export':'/api/export',a.plan?{plan:a.plan,revision:a.revision}:{spec:a.spec,revision:a.revision});if(r.headers.get('X-Build-Revision')!==a.revision)throw Error('Revisión incorrecta');saveBlob(await r.blob(),'build-'+a.revision.slice(0,12)+'.schem');setStatus('Archivo exportado.');}catch(e){setStatus(e.message,true);}finally{busy=false;download.disabled=!approved;}};
+$('zoomIn').onclick=()=>{camera.position.sub(controls.target).multiplyScalar(.8).add(controls.target);controls.update();};
+$('zoomOut').onclick=()=>{camera.position.sub(controls.target).multiplyScalar(1.25).add(controls.target);controls.update();};
+$('fullscreen').onclick=()=>{const v=$('viewport');if(document.fullscreenElement){document.exitFullscreen();return;}if(v.classList.contains('expanded')){v.classList.remove('expanded');return;}if(v.requestFullscreen)v.requestFullscreen().catch(()=>v.classList.add('expanded'));else v.classList.add('expanded');};
+$('snapshot').onclick=()=>{if(!lastView)return;renderer.render(scene,camera);renderer.domElement.toBlob(b=>{if(b)saveBlob(b,'build-'+lastView.revision.slice(0,12)+'.png');},'image/png');};
+api('/api/health').then(r=>r.json()).then(d=>{$('connection').textContent='En línea';$('connection').parentElement.classList.add('ready');if(d.automatic&&location.protocol==='https:'){const o=$('mode').options[1];o.disabled=false;o.textContent='Detallado';$('mode').value='automatic';}updateMode();}).catch(()=>{$('connection').textContent='Sin conexión';});
