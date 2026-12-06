@@ -31,7 +31,7 @@ async def lifespan(app):
     resume_generation()
     yield
 
-app = FastAPI(title="Build-AI", version="0.5.0", lifespan=lifespan)
+app = FastAPI(title="Build-AI", version="0.5.1", lifespan=lifespan)
 app.add_middleware(WorkloadLimits)
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
@@ -90,7 +90,7 @@ def home():
 
 @app.get("/api/health")
 def health(request: Request):
-    return {"status":"ok","mode":"studio","version":"0.5.0","projects":bool(os.getenv("BUILD_STUDIO_PASSWORD")),"automatic":bool(detailed_access(request) and (local_configured() or (request.url.scheme=="https" and configured())))}
+    return {"status":"ok","mode":"studio","version":"0.5.1","projects":bool(os.getenv("BUILD_STUDIO_PASSWORD")),"automatic":bool(detailed_access(request) and (local_configured() or (request.url.scheme=="https" and configured())))}
 
 @app.post("/api/build")
 def build(spec: BuildSpec):

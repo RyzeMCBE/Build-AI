@@ -1,5 +1,6 @@
 """Walk the built volume using a two-block player clearance."""
 from collections import deque
+from freeform import SHELLS, shell_rows
 import re
 
 
@@ -105,7 +106,28 @@ def inspect(scene,plan):
                    for approach in (range(z-1,z+3),range(Z-2,Z+2))):
             raise ValueError(f"Accesos al edificio bloqueados en {x},{y},{z}")
     roofs=0
-    for op in plan.operations:
+    skins=0
+    openings=None
+    for op in reversed(plan.operations):
+        if op.kind=="opening":
+            if openings is None: openings=bytearray(len(blocks))
+            x,y,z=op.start
+            X,Y,Z=op.end
+            row=bytes([1])*(X-x+1)
+            for b in range(y,Y+1):
+                for c in range(z,Z+1):
+                    i=(b*d+c)*w+x
+                    openings[i:i+len(row)]=row
+            continue
+        if op.kind in SHELLS:
+            for lo,hi,b,c in shell_rows(op.kind,op.start,op.end):
+                start=(b*d+c)*w
+                for a in range(lo,hi+1):
+                    i=start+a
+                    if not blocks[i] and not (openings and openings[i]):
+                        raise ValueError(f"Envolvente perforada en {a},{b},{c}; cierra la piel o declara el vano con opening")
+            skins+=1
+            continue
         if op.kind not in ("gable_x","gable_z","pyramid") or op.block==0: continue
         x,y,z=op.start
         X,Y,Z=op.end
@@ -127,4 +149,4 @@ def inspect(scene,plan):
         if not ((x and blocks[i-1]) or (x+1<w and blocks[i+1]) or
                 (z and blocks[i-w]) or (z+1<d and blocks[i+w])):
             isolated+=1
-    return {"checked_rooms":len(rooms),"roof_envelopes":roofs,"isolated_blocks":isolated,"footprint_percent":round(100*sum(above_ground)/layer)}
+    return {"checked_skins":skins,"checked_rooms":len(rooms),"roof_envelopes":roofs,"isolated_blocks":isolated,"footprint_percent":round(100*sum(above_ground)/layer)}
