@@ -12,6 +12,11 @@ def roof(v, start, end, material, kind):
         level = yy-y
         dx = 0 if kind == "gable_x" else inset(level, X-x)
         dz = 0 if kind == "gable_z" else inset(level, Z-z)
+        # End walls follow the rake down to the eaves; lofts remain hollow.
+        if kind=="gable_x":
+            for a in (x,X): v.box(a,yy,z+dz,a,yy,Z-dz,material)
+        elif kind=="gable_z":
+            for c in (z,Z): v.box(x+dx,yy,c,X-dx,yy,c,material)
         if yy == Y:
             v.box(x+dx, yy, z+dz, X-dx, yy, Z-dz, material)
             break

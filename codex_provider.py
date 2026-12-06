@@ -2,6 +2,7 @@
 import json
 import os
 import signal
+import time
 import subprocess
 import tempfile
 import logging
@@ -14,7 +15,7 @@ def configured():
                 and os.getenv("BUILD_STUDIO_PASSWORD")
                 and (os.geteuid()!=0 or os.getenv("BUILD_STUDIO_ROOT_CLI")=="1"))
 
-def request_plan(description,size,height,previous=None):
+def request_plan(description,size,height,previous=None,cancel=None):
     if not configured():
         raise RuntimeError("El motor detallado no está configurado.")
     # Small portable strict output schema; stricter limits are checked by Plan.
@@ -44,7 +45,18 @@ def request_plan(description,size,height,previous=None):
                      stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
                      start_new_session=True,text=True) as proc:
                 try:
-                    proc.communicate(prompt,timeout=300)
+                    deadline=time.monotonic()+300
+                    while True:
+                        if cancel is not None and cancel.is_set():
+                            os.killpg(proc.pid,signal.SIGKILL)
+                            proc.communicate()
+                            raise InterruptedError()
+                        try:
+                            proc.communicate(prompt,timeout=1)
+                            break
+                        except subprocess.TimeoutExpired:
+                            prompt=None
+                            if time.monotonic()>=deadline: raise
                 except subprocess.TimeoutExpired:
                     os.killpg(proc.pid,signal.SIGKILL)
                     proc.communicate()
@@ -58,5 +70,7 @@ def request_plan(description,size,height,previous=None):
             if (plan.size,plan.height)!=(size,height):
                 raise ValueError("wrong dimensions")
             return plan
+        except InterruptedError:
+            raise
         except (OSError,ValueError) as exc:
             raise RuntimeError("El motor no devolvió un plano válido.") from None

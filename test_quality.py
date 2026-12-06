@@ -1,0 +1,56 @@
+import os
+import tempfile
+import unittest
+from unittest.mock import patch
+from architect import Plan,build_plan
+from geometry import roof,STATIONS
+from procedural import Volume,Spec,generate
+from quality import hcf_checks
+import projects
+
+
+class QualityTests(unittest.TestCase):
+    def test_roof_coverage_and_face_contact(self):
+        for kind in ("gable_x","gable_z","pyramid"):
+            for width,depth,height in ((42,37,4),(9,10,19),(16,18,1)):
+                v=Volume(48,22)
+                roof(v,(1,1,1),(width,height,depth),3,kind)
+                for x in range(1,width+1):
+                    for z in range(1,depth+1):
+                        self.assertTrue(any(v.blocks[(y*48+z)*48+x] for y in range(1,height+1)))
+                for y in range(1,height):
+                    self.assertTrue(any(a and b for a,b in zip(v.blocks[y*48**2:(y+1)*48**2],
+                                                             v.blocks[(y+1)*48**2:(y+2)*48**2])))
+    def test_functional_quick_spawns(self):
+        for n in (64,150,200):
+            scene=generate(Spec(size=n))
+            hcf_checks(scene,"Spawn HCF")
+            self.assertEqual(set(scene["zones"]),set(STATIONS))
+            for kind,points in scene["zones"].items():
+                for x,y,z in points:
+                    self.assertEqual(scene["blocks"][((y-1)*n+z)*n+x],STATIONS[kind])
+    def test_missing_and_unreachable(self):
+        scene=generate(Spec(size=64,crates=False))
+        hcf_checks(scene,"Templo")
+        with self.assertRaisesRegex(ValueError,"Faltan"): hcf_checks(scene,"HCF")
+        scene=generate(Spec(size=64))
+        for y in range(1,scene["size"][1]):
+            for z in range(64): scene["blocks"][(y*64+z)*64]=1
+        with self.assertRaisesRegex(ValueError,"3 bordes"): hcf_checks(scene,"HCF")
+    def test_overwritten_pedestal(self):
+        plan=Plan.model_validate({"title":"Prueba","size":64,"height":20,"operations":[
+            dict(kind="crates",start=[4,0,4],end=[14,8,14],block=3),
+            dict(kind="fill",start=[6,2,9],end=[6,3,9],block=1)]})
+        with self.assertRaisesRegex(ValueError,"obstruida"): build_plan(plan)
+    def test_storage(self):
+        with tempfile.TemporaryDirectory() as d,patch.dict(os.environ,BUILD_STUDIO_DATA=d):
+            a=projects.save({"description":"uno"})
+            key=a["project_id"]
+            projects.save({"description":"dos"},key,1)
+            self.assertEqual(projects.current(key,"undo")["description"],"uno")
+            clone=projects.current(key,"duplicate")["project_id"]
+            projects.current(key,"redo")
+            with self.assertRaises(ValueError): projects.save({},key,1)
+            projects.current(key,"delete")
+            self.assertEqual(projects.current(clone)["sequence"],1)
+            self.assertEqual(projects.current(clone,"redo")["description"],"dos")

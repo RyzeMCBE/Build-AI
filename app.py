@@ -1,3 +1,6 @@
+import logging
+import projects
+from quality import hcf_checks
 from pathlib import Path
 from base64 import b64encode
 from typing import Literal
@@ -20,7 +23,7 @@ from engine import demo, sponge_v2
 from procedural import Spec, generate, revision
 
 BASE = Path(__file__).resolve().parent
-app = FastAPI(title="Build-AI", version="0.4.1")
+app = FastAPI(title="Build-AI", version="0.5.0")
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
 
@@ -77,12 +80,12 @@ def home():
 
 @app.get("/api/health")
 def health(request: Request):
-    return {"status":"ok","mode":"studio","version":"0.4.1","automatic":bool(detailed_access(request) and (local_configured() or (request.url.scheme=="https" and configured())))}
+    return {"status":"ok","mode":"studio","version":"0.5.0","projects":bool(os.getenv("BUILD_STUDIO_PASSWORD")),"automatic":bool(detailed_access(request) and (local_configured() or (request.url.scheme=="https" and configured())))}
 
 @app.post("/api/build")
 def build(spec: BuildSpec):
     scene=generate(Spec(**spec.model_dump()))
-    return {"size":scene["size"],"palette":scene["palette"],"non_air":scene["non_air"],
+    return {"zones":scene.get("zones",{}),"size":scene["size"],"palette":scene["palette"],"non_air":scene["non_air"],
             "blocks_b64":b64encode(scene["blocks"]).decode("ascii"),
             "revision":revision(scene),"spec":spec.model_dump()}
 
@@ -113,6 +116,8 @@ class ArchitectRequest(BaseModel):
     size: int = Field(ge=64,le=200)
     height: int = Field(ge=20,le=64)
     previous: Plan | None = None
+    project_id: str | None = Field(default=None,pattern=r"^[0-9a-f]{24}$")
+    sequence: int | None = Field(default=None,ge=1)
 
 class PlanApproval(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -127,7 +132,7 @@ def plan_scene(plan):
 
 def plan_preview(plan):
     scene=plan_scene(plan)
-    return {"size":scene["size"],"palette":scene["palette"],"non_air":scene["non_air"],
+    return {"zones":scene.get("zones",{}),"size":scene["size"],"palette":scene["palette"],"non_air":scene["non_air"],
             "blocks_b64":b64encode(scene["blocks"]).decode("ascii"),
             "revision":revision(scene),"plan":plan.model_dump()}
 
@@ -174,17 +179,51 @@ def architect_automatic(data: ArchitectRequest,request: Request):
 
 _jobs_lock=threading.Lock()
 _jobs={}
+_cancel={}
 def _run_job(job_id,data,provider):
+    cancel=_cancel[job_id]
+    def stage(label):
+        with _jobs_lock:
+            if cancel.is_set(): raise InterruptedError()
+            _jobs[job_id]["stage"]=label
     try:
-        plan=provider(data.description,data.size,data.height,data.previous)
-        result=plan_preview(plan)
+        prompt=data.description
+        prior=data.previous
+        for attempt in range(2):
+            stage("Planificación y distribución" if not attempt else "Corrección del plano")
+            if provider is local_request:
+                plan=provider(prompt,data.size,data.height,prior,cancel=cancel)
+            else:
+                plan=provider(prompt,data.size,data.height,prior)
+            stage("Construcción de geometrías")
+            try:
+                scene=build_plan(plan)
+                stage("Validación de accesos y zonas")
+                hcf_checks(scene,data.description)
+                break
+            except ValueError as exc:
+                if attempt: raise
+                prompt=data.description+"\nCorrige este defecto medido en el volumen: "+str(exc)
+                prior=plan
+        stage("Guardado de la revisión")
+        result={"size":scene["size"],"palette":scene["palette"],"non_air":scene["non_air"],
+                "blocks_b64":b64encode(scene["blocks"]).decode("ascii"),"zones":scene["zones"],
+                "spawn":scene.get("spawn"),"revision":revision(scene),"plan":plan.model_dump(),
+                "description":data.description}
         with _jobs_lock:
+            if cancel.is_set(): raise InterruptedError()
+            result=projects.save(result,data.project_id,data.sequence)
             _jobs[job_id].update(state="ready",result=result)
-    except Exception:
+    except InterruptedError:
+        with _jobs_lock: _jobs[job_id].update(state="cancelled")
+    except Exception as exc:
+        logging.getLogger(__name__).warning("Generation failed job=%s type=%s",job_id,type(exc).__name__)
         with _jobs_lock:
-            _jobs[job_id].update(state="error",error="No se pudo completar el diseño. Revisa la sesión, los límites o prueba una descripción más sencilla.")
+            _jobs[job_id].update(state="cancelled" if cancel.is_set() else "error",
+                error=str(exc) if isinstance(exc,ValueError) and not isinstance(exc,__import__('pydantic').ValidationError) else "No se pudo completar el diseño.")
     finally:
         with _jobs_lock:
+            _cancel.pop(job_id,None)
             _jobs[job_id]["finished"]=time.monotonic()
         _ai_lock.release()
 
@@ -209,7 +248,8 @@ def studio_generate(data: ArchitectRequest,request: Request):
                     del _jobs[key]
             while len(_jobs)>=4:
                 del _jobs[next(iter(_jobs))]
-            _jobs[job_id]={"state":"working"}
+            _jobs[job_id]={"state":"working","stage":"Interpretación"}
+            _cancel[job_id]=threading.Event()
         threading.Thread(target=_run_job,args=(job_id,data,provider),daemon=True).start()
     except Exception:
         _ai_lock.release()
@@ -224,3 +264,51 @@ def studio_job(job_id: str,request: Request):
         if job_id not in _jobs:
             raise HTTPException(404,"El trabajo ya no está disponible.")
         return dict(_jobs[job_id])
+
+@app.post("/api/studio/jobs/{job_id}/cancel")
+def cancel_job(job_id:str,request:Request):
+    if not detailed_access(request): raise HTTPException(403)
+    with _jobs_lock:
+        if job_id not in _jobs: raise HTTPException(404)
+        if job_id in _cancel: _cancel[job_id].set()
+    return {"ok":True}
+
+def private_projects(request):
+    if not os.getenv("BUILD_STUDIO_PASSWORD"): raise HTTPException(403,"Los proyectos requieren acceso privado")
+
+@app.get("/api/studio/projects")
+def project_list(request:Request):
+    private_projects(request)
+    return projects.catalog()
+
+class ProjectAction(BaseModel):
+    action: Literal["open","rename","duplicate","delete","undo","redo","history","restore","export"]
+    name: str = Field(default="",max_length=120)
+
+@app.post("/api/studio/projects/{key}")
+def project_action(key:str,body:ProjectAction,request:Request):
+    private_projects(request)
+    if body.action=="rename" and not body.name.strip(): raise HTTPException(422,"Escribe un nombre")
+    try:
+        result=projects.current(key,"open" if body.action=="export" else body.action,body.name)
+    except KeyError: raise HTTPException(404,"Proyecto no disponible") from None
+    except ValueError as exc: raise HTTPException(409,str(exc)) from None
+    if body.action=="export":
+        result["blocks"]=base64.b64decode(result["blocks_b64"])
+        if body.name!=revision(result): raise HTTPException(409,"El proyecto cambió")
+        return Response(sponge_v2(result),media_type="application/octet-stream",headers={"X-Build-Revision":body.name})
+    return result
+
+class SavePreview(BaseModel):
+    spec: BuildSpec | None=None
+    plan: Plan | None=None
+    description:str=Field(default="",max_length=3000)
+
+@app.post("/api/studio/save-preview")
+def save_preview(body:SavePreview,request:Request):
+    private_projects(request)
+    if bool(body.plan)==bool(body.spec): raise HTTPException(422)
+    result=plan_preview(body.plan) if body.plan else build(body.spec)
+    result["description"]=body.description
+    try: return projects.save(result)
+    except ValueError as exc: raise HTTPException(409,str(exc)) from None

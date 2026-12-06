@@ -2,7 +2,6 @@
 import json
 from typing import Literal, get_args
 from geometry import STATIONS, ornament, roof, station
-from collections import deque
 from pydantic import BaseModel, ConfigDict, Field
 from procedural import PALETTE, Volume
 
@@ -122,13 +121,16 @@ def build_plan(plan: Plan):
     surface=0
     blocks=v.blocks
     layer=n*n
+    # Partial and translucent neighbours expose faces even inside a solid region.
+    partial={21:1,22:5,23:1,24:1,25:2,26:2,27:2,28:2,29:1,30:1,31:3,32:2}
     for i,b in enumerate(blocks):
         if not b: continue
         yy,rem=divmod(i,layer)
         zz,xx=divmod(rem,n)
-        surface+=sum((xx==0 or not blocks[i-1],xx==n-1 or not blocks[i+1],
-                      zz==0 or not blocks[i-n],zz==n-1 or not blocks[i+n],
-                      yy==0 or not blocks[i-layer],yy==h-1 or not blocks[i+layer]))
+        neighbours=(blocks[i-1] if xx else 0,blocks[i+1] if xx<n-1 else 0,
+                    blocks[i-n] if zz else 0,blocks[i+n] if zz<n-1 else 0,
+                    blocks[i-layer] if yy else 0,blocks[i+layer] if yy<h-1 else 0)
+        surface+=6*partial[b] if b in partial else sum(q==0 or q in partial for q in neighbours)
         if surface>220_000:
             raise ValueError("Malla demasiado compleja para el visor móvil")
     return {"zones":zones,"size":[n,h,n],"palette":PALETTE,"blocks":blocks,"non_air":solids}
