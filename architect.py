@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from procedural import PALETTE, Volume
 
 Kind = Literal["fill","walls","cylinder","ring","pyramid","gable_x","gable_z","ellipsoid",
-               "arch","vault","dome","hill","diagonal","bridge","tree","hall","fountain","pond","staircase","buttress",
+               "arch","vault","dome","hill","diagonal","bridge","tree","hall","fountain","pond","staircase","buttress","statue",
                "crates","npcs","shop","repair","enchant","potions"]
 KINDS = get_args(Kind)
 
@@ -47,7 +47,7 @@ arch/vault: arco o bóveda con vano en X y profundidad en Z. dome: cúpula hueca
 hill: loma elipsoidal para terreno o roca; diagonal: muro desde start a end.
 bridge: tablero con barandas en su eje largo. tree: árbol ramificado, block es follaje.
 hall: sala amueblada con accesos por Z, ventanas y vigas; mínimo 9x8x9.
-fountain, pond: agua contenida. staircase: escalera ascendente hacia X; buttress: contrafuerte.
+statue: guardián de piedra sobre peana. fountain, pond: agua contenida. staircase: escalera ascendente hacia X; buttress: contrafuerte.
 crates, npcs, shop, repair, enchant, potions: pabellones equipados, entrada por Z mínimo
 y máximo, block es cubierta. Reserva una caja exclusiva de al menos 7x6x7, suelo en start.y.
 Para spawn HCF usa las seis operaciones salvo exclusiones expresas; distribuye según la
@@ -94,7 +94,7 @@ def build_plan(plan: Plan):
             v.hollow(x,y,z,X,Y,Z,b)
         elif op.kind in ("pyramid","gable_x","gable_z"):
             roof(v,op.start,op.end,b,op.kind)
-        elif op.kind in ("hall","fountain","pond","staircase","buttress"):
+        elif op.kind in ("hall","fountain","pond","staircase","buttress","statue"):
             feature(v,op.start,op.end,b,op.kind)
         elif op.kind in STATIONS:
             if not b: raise ValueError("El pabellón necesita material de cubierta")
@@ -126,7 +126,7 @@ def build_plan(plan: Plan):
     blocks=v.blocks
     layer=n*n
     # Partial and translucent neighbours expose faces even inside a solid region.
-    partial={21:1,22:5,23:1,24:1,25:2,26:2,27:2,28:2,29:1,30:1,31:3,32:2,33:2,34:2,35:2,36:2,37:3,38:2,45:4,46:4}
+    partial={21:1,22:5,23:1,24:1,25:2,26:2,27:2,28:2,29:1,30:1,31:3,32:2,33:2,34:2,35:2,36:2,37:3,38:2,45:4,46:4,47:6}
     for i,b in enumerate(blocks):
         if not b: continue
         yy,rem=divmod(i,layer)

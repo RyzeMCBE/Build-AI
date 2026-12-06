@@ -65,14 +65,16 @@ function shape(id){
  return cube;
 }
 function boxesFor(id){
+ if(id===47)return [[.015,0,.06,.08,1,.16],[.015,0,.84,.08,1,.94],...[.14,.4,.66,.9].map(y=>[.01,y,.06,.085,y+.06,.94])];
  if(id===45)return [[.125,0,.125,.875,.25,.875],[.25,.25,.1875,.75,.375,.8125],[.375,.375,.25,.625,.625,.75],[.1875,.625,0,.8125,1,1]];
  if(id===46)return [[.4375,0,.4375,.5625,.875,.5625],[.1875,0,.1875,.5,.125,.5],[.5,0,.1875,.8125,.125,.5],[.34375,0,.5625,.65625,.125,.875]];
  if(id>=33&&id<=36)return shape(id-8).map(([x,y,z,X,Y,Z])=>[x,1-Y,z,X,1-y,Z]);
  if(id===37||id===38)return shape(id===37?31:32).map(([x,y,z,X,Y,Z])=>[z,y,x,Z,Y,X]);
  return shape(id);
 }
-const shapes=Array.from({length:47},(_,id)=>boxesFor(id));
+const shapes=Array.from({length:48},(_,id)=>boxesFor(id));
 function tileFor(id,normal){
+ if(id===47)return 3;
  if(id===45)return 42;
  if(id===46)return 15;
  if(id===19&&normal[1])return 7;
@@ -192,7 +194,7 @@ document.querySelectorAll('[data-example]').forEach(b=>b.onclick=()=>{$('prompt'
 $('random').onclick=()=>{$('seed').value=Math.floor(Math.random()*2147483648);};
 async function api(url,payload){const r=await fetch(url,{...(payload===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json','X-Studio-Request':'1'},body:JSON.stringify(payload)}),cache:'no-store'});if(!r.ok){let msg='Solicitud fallida ('+r.status+')';try{const j=await r.json();if(typeof j.detail==='string')msg=j.detail;}catch{}throw Error(msg);}return r;}
 let clock=null;
-function start(){busy=true;download.disabled=true;$('generate').disabled=true;$('previewPlan').disabled=true;$('loading').hidden=false;$('generateText').textContent='Generando…';const then=Date.now();$('elapsed').textContent='0 s';clock=setInterval(()=>$('elapsed').textContent=Math.floor((Date.now()-then)/1000)+' s',1000);setStatus('Procesando el diseño…');}
+function start(){busy=true;$('stageLabel').textContent='Preparando diseño';download.disabled=true;$('generate').disabled=true;$('previewPlan').disabled=true;$('loading').hidden=false;$('generateText').textContent='Generando…';const then=Date.now();$('elapsed').textContent='0 s';clock=setInterval(()=>$('elapsed').textContent=Math.floor((Date.now()-then)/1000)+' s',1000);setStatus('Procesando el diseño…');}
 function finish(){activeJob=null;$('cancelJob').hidden=true;busy=false;clearInterval(clock);$('loading').hidden=true;$('generate').disabled=false;$('previewPlan').disabled=false;download.disabled=!approved;$('generateText').textContent='Generar diseño';}
 function display(data){mapInfo(data);$('zones').hidden=!Object.keys(data.zones||{}).length;if(data.project_id){localStorage.setItem('studioProject',data.project_id);refreshProjects(data.project_id).catch(e=>setStatus(e.message,true));}const next=makeModel(data);if(model){scene.remove(model);model.traverse(o=>{if(o.geometry)o.geometry.dispose();});}model=next;scene.add(model);approved=lastView=data;download.disabled=busy;$('empty').hidden=true;$('snapshot').disabled=false;$('projectTitle').textContent=data.plan?.title||'Diseño rápido';$('stats').textContent=data.size.join(' × ')+' · '+data.non_air.toLocaleString('es')+' bloques';$('revision').textContent=data.revision.slice(0,12);cameraView();updateMode();setStatus('Diseño listo. Explóralo o exporta la revisión actual.');}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));

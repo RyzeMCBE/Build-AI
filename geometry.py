@@ -148,7 +148,7 @@ def feature(v,start,end,material,kind):
     cx,cz=(x+X)//2,(z+Z)//2
     if min(X-x,Z-z)<4 or Y-y<3:
         raise ValueError(f"{kind}: se necesita al menos 5 × 4 × 5")
-    if kind=="fountain" or kind=="pond":
+    if kind in ("fountain","pond"):
         for a in range(x,X+1):
             for c in range(z,Z+1):
                 r=((a-(X+x)/2)/((X-x+1)/2))**2+((c-(Z+z)/2)/((Z-z+1)/2))**2
@@ -159,6 +159,19 @@ def feature(v,start,end,material,kind):
             v.box(cx,y+1,cz,cx,Y-1,cz,material)
             v.box(cx-1,Y-1,cz-1,cx+1,Y-1,cz+1,material)
             v.box(cx,Y,cz,cx,Y,cz,24)
+    elif kind=="statue":
+        if Y-y<7: raise ValueError("Estatua: mínimo ocho bloques de altura")
+        knee=y+(Y-y)//3
+        shoulder=y+2*(Y-y)//3
+        half=max(1,(X-x)//5)
+        v.box(x,y,z,X,y,Z,18)
+        for leg in (cx-half,cx+half):
+            v.box(leg,y+1,cz,leg,knee,cz,material)
+        v.box(cx-half,knee,cz-1,cx+half,shoulder,cz+1,material)
+        v.box(x,shoulder,cz,X,shoulder,cz,material)
+        v.box(x,knee+1,cz,x,shoulder,cz,material)
+        v.box(X,shoulder,cz,X,Y-1,cz,material)
+        v.box(cx-1,shoulder+1,cz-1,cx+1,Y,cz+1,material)
     elif kind=="staircase":
         for a in range(x,X+1):
             top=y+round((Y-y)*(a-x)/(X-x))

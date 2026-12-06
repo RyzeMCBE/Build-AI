@@ -3,7 +3,8 @@ from geometry import roof as build_roof, tree, station, feature, ornament
 import hashlib
 import json
 import random
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass
+from math import cos, sin
 
 PALETTE = [
     "minecraft:air", "minecraft:stone_bricks", "minecraft:cobblestone",
@@ -28,6 +29,7 @@ PALETTE = [
     "minecraft:moss_block", "minecraft:cut_sandstone", "minecraft:dark_prismarine",
     "minecraft:anvil[facing=north]",
     "minecraft:brewing_stand[has_bottle_0=false,has_bottle_1=false,has_bottle_2=false]",
+    "minecraft:ladder[facing=east,waterlogged=false]",
 ]
 THEMES = {
     "nordic": (1, 3, 6, 8), "medieval": (1, 7, 6, 2),
@@ -182,7 +184,10 @@ def generate(spec: Spec):
                         for dz in (0,t):
                             box(x+dx,top+1,z+dz,x+dx,top+1,z+dz,stone)
                             box(x+dz,top+1,z+dx,x+dz,top+1,z+dx,stone)
-                box(x+t//2,top+2,z+t//2,x+t//2,top+2,z+t//2,15)
+                door_z=z+t if z<c else z
+                box(x+t//2,1,door_z,x+t//2,3,door_z,0)
+                box(x+1,1,z+1,x+1,top,z+1,47)
+                box(x,top+2,z,x,top+2,z,15)
     # Four accessible market/crate pavilions in the quadrants.
     q=n//4
     p=max(3,n//27)
@@ -196,6 +201,19 @@ def generate(spec: Spec):
             if spec.roads:
                 box(x-1,0,min(z,c),x+1,0,max(z,c),path)
     if spec.trees:
+        # Vary elevation only on unused grass. Paths and working floors retain their grading.
+        phase=(spec.seed%997)/97
+        garden_margin=max(8,n//12)
+        for z in range(5,n-5):
+            for x in range(5,n-5):
+                if v.blocks[z*n+x]!=4 or min(abs(x-c),abs(z-c))<=gap+3: continue
+                if max(abs(x-c),abs(z-c))<=r+4: continue
+                if min(x,z,n-1-x,n-1-z)>garden_margin*2: continue
+                if spec.walls and min(x,n-1-x)<10 and min(z,n-1-z)<10: continue
+                elevation=round(1.4+1.3*sin(x*.15+phase)+1.2*cos(z*.12-phase)+.6*sin((x+z)*.21))
+                if elevation<=0: continue
+                for y in range(1,elevation+1):
+                    v.blocks[(y*n+z)*n+x]=17 if y<elevation else 4
         for sx in (-1,1):
             for sz in (-1,1):
                 # Raised garden terraces inside the perimeter, away from halls and axial paths.
@@ -220,7 +238,10 @@ def generate(spec: Spec):
                            (min(points[0][2],c)-3<=z<=max(points[0][2],c)+3)
                            for points in zones.values()):
                         continue
-                    tree(v,(x-2,1,z-2),(x+2,rng.randint(6,10),z+2),14)
+                    y=1
+                    while y<7 and v.blocks[(y*n+z)*n+x]: y+=1
+                    radius=rng.randint(2,3)
+                    tree(v,(x-radius,y,z-radius),(x+radius,y+rng.randint(5,9),z+radius),14)
     scene={"zones":zones,"size":[n,h,n],"palette":PALETTE,"blocks":v.blocks,
            "non_air":len(v.blocks)-v.blocks.count(0)}
     return scene

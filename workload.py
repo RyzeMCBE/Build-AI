@@ -15,9 +15,10 @@ class WorkloadLimits:
         while True:
             message=await receive()
             if message["type"]=="http.disconnect": return
-            body.extend(message.get("body",b""))
-            if len(body)>256*1024:
+            chunk=message.get("body",b"")
+            if len(body)+len(chunk)>256*1024:
                 return await PlainTextResponse("Plano demasiado grande",413)(scope,receive,send)
+            body.extend(chunk)
             if not message.get("more_body",False): break
         async def replay():
             nonlocal body

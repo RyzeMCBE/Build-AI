@@ -142,9 +142,16 @@ def plan_scene(plan):
     except ValueError as exc:
         raise HTTPException(422,str(exc)) from None
 
-def plan_preview(plan):
+def plan_preview(plan,description=None):
     scene=plan_scene(plan)
-    return {"zones":scene.get("zones",{}),"size":scene["size"],"palette":scene["palette"],"non_air":scene["non_air"],
+    try:
+        if description:
+            plan,scene,_=complete(plan,scene,description)
+            hcf_checks(scene,description)
+        report=inspect(scene,plan)
+    except ValueError as exc:
+        raise HTTPException(422,str(exc)) from None
+    return {"quality":report,"spawn":scene.get("spawn"),"exits":scene.get("exits",[]),"zones":scene.get("zones",{}),"size":scene["size"],"palette":scene["palette"],"non_air":scene["non_air"],
             "blocks_b64":b64encode(scene["blocks"]).decode("ascii"),
             "revision":revision(scene),"plan":plan.model_dump()}
 
@@ -184,7 +191,7 @@ def architect_automatic(data: ArchitectRequest,request: Request):
             plan=request_plan(data.description,data.size,data.height,data.previous)
         except RuntimeError as exc:
             raise HTTPException(502,str(exc)) from None
-        return plan_preview(plan)
+        return plan_preview(plan,data.description)
     finally:
         _ai_lock.release()
 

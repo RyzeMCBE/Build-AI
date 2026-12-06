@@ -38,6 +38,8 @@ def request_plan(description,size,height,previous=None,cancel=None):
         env={k:v for k,v in os.environ.items() if k in ("HOME","PATH","LANG","LC_ALL","CODEX_HOME","SSL_CERT_FILE","SSL_CERT_DIR")}
         args=[os.environ["BUILD_STUDIO_CODEX"],"-a","never","exec",
               "--sandbox","read-only","--skip-git-repo-check","--ephemeral",
+              "--ignore-user-config","--disable","shell_tool","--disable","unified_exec",
+              "--disable","apps","-c",'web_search="disabled"',
               "-c",'model_reasoning_effort="medium"',
               "--output-schema",str(schema_path),"--output-last-message",str(output),"-"]
         try:

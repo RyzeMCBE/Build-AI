@@ -89,6 +89,21 @@ def inspect(scene,plan):
     w,h,d=scene["size"]
     layer=w*d
     blocks=scene["blocks"]
+    rooms=[]
+    for op in plan.operations:
+        if op.kind not in ("hall","shop","repair","potions","crates","npcs","enchant"): continue
+        x,y,z=op.start
+        X,Y,Z=op.end
+        if any(min(X,B)-max(x,a)>1 and min(Z,D)-max(z,c)>1 and min(Y,H)-max(y,b)>1
+               for (a,b,c),(B,H,D) in rooms):
+            raise ValueError(f"Interiores superpuestos en {x},{y},{z}")
+        rooms.append((op.start,op.end))
+        cx=(x+X)//2
+        def clear(c):
+            return 0<=c<d and all(not blocks[(b*d+c)*w+cx] for b in (y+1,y+2))
+        if not any(all(clear(c) for c in approach)
+                   for approach in (range(z-1,z+3),range(Z-2,Z+2))):
+            raise ValueError(f"Accesos al edificio bloqueados en {x},{y},{z}")
     roofs=0
     for op in plan.operations:
         if op.kind not in ("gable_x","gable_z","pyramid") or op.block==0: continue
@@ -112,4 +127,4 @@ def inspect(scene,plan):
         if not ((x and blocks[i-1]) or (x+1<w and blocks[i+1]) or
                 (z and blocks[i-w]) or (z+1<d and blocks[i+w])):
             isolated+=1
-    return {"roof_envelopes":roofs,"isolated_blocks":isolated,"footprint_percent":round(100*sum(above_ground)/layer)}
+    return {"checked_rooms":len(rooms),"roof_envelopes":roofs,"isolated_blocks":isolated,"footprint_percent":round(100*sum(above_ground)/layer)}

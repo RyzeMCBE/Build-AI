@@ -101,3 +101,41 @@ class QualityTests(unittest.TestCase):
         scene=generate(Spec(size=64,crates=False))
         hcf_checks(scene,"HCF con dos salidas, sin crates, NPCs, tiendas, reparación, encantamientos ni pociones")
         self.assertIsNotNone(scene.get("spawn"))
+
+    def test_detached_elements_get_replayable_supports(self):
+        from planner import complete
+        plan=Plan.model_validate({"title":"Bosque","size":64,"height":20,"operations":[
+            dict(kind="fill",start=[10,5,10],end=[13,5,10],block=13)]})
+        fixed,scene,count=complete(plan,build_plan(plan),"Bosque")
+        self.assertEqual(count,1)
+        self.assertEqual(fixed.operations[-1].end,[10,4,10])
+        self.assertEqual(scene["blocks"][(3*64+10)*64+10],13)
+        self.assertEqual(complete(plan,build_plan(plan),"Isla flotante")[2],0)
+
+    def test_worker_replans_failed_structure_then_persists(self):
+        import app
+        import threading
+        blocked=Plan.model_validate({"title":"Puerto","size":64,"height":20,"operations":[
+            dict(kind="fill",start=[0,1,0],end=[63,19,63],block=1)]})
+        valid=Plan.model_validate({"title":"Puerto","size":64,"height":20,"operations":[
+            dict(kind="hall",start=[4,0,4],end=[20,12,20],block=1)]})
+        calls=[]
+        def provider(description,*args):
+            calls.append(description)
+            return blocked if len(calls)==1 else valid
+        with tempfile.TemporaryDirectory() as d,patch.dict(os.environ,BUILD_STUDIO_DATA=d):
+            key="unit-job"
+            request=app.ArchitectRequest(size=64,height=20,description="Puerto HCF")
+            projects.queue_job(key,request.model_dump_json(),"api")
+            app._jobs[key]={"state":"working"}
+            app._cancel[key]=threading.Event()
+            self.assertTrue(app._ai_lock.acquire(False))
+            try:
+                app._run_job(key,request,provider)
+                self.assertEqual(len(calls),2)
+                self.assertIn("defecto medido",calls[1])
+                result=projects.job_status(key)["result"]
+                self.assertEqual(len(result["exits"]),4)
+                self.assertEqual(set(result["zones"]),set(STATIONS))
+            finally:
+                app._jobs.pop(key,None)

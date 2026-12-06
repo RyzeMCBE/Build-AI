@@ -57,6 +57,53 @@ def complete(plan,scene,description):
                 free(a,c,a,c,floor,floor+1) for c in range(z+1,Z) for a in (x,X)):
                 cx=(x+X)//2
                 put("fill",[cx-1,floor,z],[cx+1,floor+2,z],0)
+    additions.extend(support_detached(scene,description))
     if not additions: return plan,scene,0
     result=Plan.model_validate(dict(plan.model_dump(),operations=[*plan.operations,*additions]))
     return result,build_plan(result),len(additions)
+
+
+def support_detached(scene,description,limit=32):
+    """Find face-connected solid components that have no connection to the base."""
+    if re.search(r"flotant|flota[ rn]|levit|suspendid|floating|flying|nubes?|cloud",description,re.I):
+        return []
+    from collections import deque
+    n,h,_=scene["size"]
+    layer=n*n
+    blocks=scene["blocks"]
+    unseen=bytearray(blocks)
+    queue=deque()
+    def visit(i):
+        if unseen[i]:
+            unseen[i]=0
+            queue.append(i)
+    def drain():
+        while queue:
+            i=queue.popleft()
+            base=i%layer
+            if base%n: visit(i-1)
+            if base%n<n-1: visit(i+1)
+            if base>=n: visit(i-n)
+            if base<layer-n: visit(i+n)
+            if i>=layer: visit(i-layer)
+            if i+layer<len(unseen): visit(i+layer)
+    # All floor voxels are attached; only enqueue solids immediately above them.
+    for i in range(layer):
+        if unseen[i]:
+            unseen[i]=0
+            visit(i+layer)
+    drain()
+    additions=[]
+    for i in range(layer,len(unseen)):
+        if not unseen[i]: continue
+        y,base=divmod(i,layer)
+        z,x=divmod(base,n)
+        visit(i)
+        drain()
+        below=y-1
+        while below>=0 and not blocks[below*layer+base]: below-=1
+        if below<0: raise ValueError(f"Estructura sin suelo bajo {x},{z}")
+        if len(additions)>=limit: raise ValueError("Hay demasiadas estructuras sin apoyo")
+        additions.append(Operation(kind="fill",start=[x,below+1,z],end=[x,y-1,z],
+                                   block=13 if blocks[i] in (13,14) else 18))
+    return additions

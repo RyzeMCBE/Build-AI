@@ -6,6 +6,7 @@ from pathlib import Path
 
 prompt=sys.stdin.read()
 assert "--sandbox" in sys.argv and sys.argv[sys.argv.index("--sandbox")+1]=="read-only"
+assert "--ignore-user-config" in sys.argv and "shell_tool" in sys.argv and "unified_exec" in sys.argv
 path=Path(sys.argv[sys.argv.index("--output-last-message")+1])
 ops=[]
 def op(kind,start,end,block):
