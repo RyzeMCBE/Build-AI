@@ -13,8 +13,9 @@ def missing_zones(scene, description):
                     "repair":"reparaci[oó]n|repair", "enchant":"encantamientos?|enchanting",
                     "potions":"pociones|potions"}
     zones=scene["zones"]
-    return [kind for kind,words in descriptions.items() if not zones.get(kind) and
-             not re.search(r"(?:sin|quita|omite|elimina|without|no)\s+(?:(?:zona|[áa]rea)\s+de\s+)?(?:los |las |el |la )?(?:"+words+r")\b",description,re.I)]
+    excluded=re.findall(r"(?:\bsin|quita|omite|elimina|without|\bno)\s+([^.;\n]+?)(?=\b(?:pero|con|añade|agrega|with)\b|[.;\n]|$)",description,re.I)
+    return [kind for kind,words in descriptions.items() if not zones.get(kind)
+            and not any(re.search(r"\b(?:"+words+r")\b",part,re.I) for part in excluded)]
 
 
 def hcf_checks(scene,description):
@@ -60,7 +61,13 @@ def hcf_checks(scene,description):
                 if delta < -2 or across > max(3,delta) or step in seen: continue
                 seen.add(step)
                 queue.append(step)
-    if len(exits)!=4:
+    numbers={"una":1,"un":1,"dos":2,"tres":3,"cuatro":4,"sin":0}
+    counts=re.findall(r"\b(una|un|dos|tres|cuatro|sin|[0-4])\s+salidas?\b",description.lower())
+    requested=4
+    if counts:
+        word=counts[-1]
+        requested=int(word) if word.isdigit() else numbers[word]
+    if len(exits)<requested:
         raise ValueError(f"Desde el spawn se alcanzan {len(exits)} bordes por salidas cardinales")
     scene["exits"]=exits
     remaining={tuple(p) for coords in zones.values() for p in coords}

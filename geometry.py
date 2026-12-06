@@ -97,6 +97,9 @@ def station(v, start, end, material, kind):
             v.box(a,y+1,z+2,a,y+2,Z-2,3)
             v.box(a,y+3,cz,a,y+3,cz,23)
         v.box(x+2,y+1,Z-1,X-2,y+2,Z-1,7)
+    if kind in ("repair","potions"):
+        v.box(cx,y+1,Z-2,cx,y+1,Z-2,8)
+        v.box(cx,y+2,Z-2,cx,y+2,Z-2,45 if kind=="repair" else 46)
     for a in (x+2,X-2):
         v.box(a,y+1,cz,a,y+1,cz,STATIONS[kind])
     v.box(x,eave,cz,X,eave,cz,6)

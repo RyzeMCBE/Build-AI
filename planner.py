@@ -16,8 +16,9 @@ def complete(plan,scene,description):
 
     # Check measured footprints, first trying sites beside finished paths.
     size=max(7,min(13,n//12))
+    needed=missing_zones(scene,description)
     candidates=[]
-    for x in range(4,n-size-4,size+2):
+    for x in (range(4,n-size-4,size+2) if needed else ()):
         for z in range(4,n-size-4,size+2):
             cx,cz=x+size//2,z+size//2
             if min(abs(cx-n//2),abs(cz-n//2))<=size//2+2: continue
@@ -27,7 +28,7 @@ def complete(plan,scene,description):
             distance=abs(abs(cx-n//2)-n//4)+abs(abs(cz-n//2)-n//4)
             candidates.append((not near_path,distance,x,z))
     candidates.sort()
-    for kind in missing_zones(scene,description):
+    for kind in needed:
         for candidate in candidates[:]:
             _,_,x,z=candidate
             candidates.remove(candidate)

@@ -86,3 +86,18 @@ class QualityTests(unittest.TestCase):
         self.assertEqual(len(scene["zones"]),5)
         self.assertEqual(scene["blocks"][(1*64+21)*64+31],0)
         self.assertEqual(revision(scene),revision(build_plan(repaired)))
+
+    def test_single_gate_cannot_count_as_four_exits(self):
+        scene=generate(Spec(size=64,walls=False))
+        n=64
+        for y in range(1,6):
+            for p in range(2,n-2):
+                for x,z in ((2,p),(n-3,p),(p,2),(p,n-3)):
+                    if z==2 and abs(x-n//2)<=2: continue
+                    scene["blocks"][(y*n+z)*n+x]=1
+        with self.assertRaisesRegex(ValueError,"1 bordes"): hcf_checks(scene,"spawn HCF")
+
+    def test_excluded_zones_and_exit_count(self):
+        scene=generate(Spec(size=64,crates=False))
+        hcf_checks(scene,"HCF con dos salidas, sin crates, NPCs, tiendas, reparación, encantamientos ni pociones")
+        self.assertIsNotNone(scene.get("spawn"))

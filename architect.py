@@ -126,7 +126,7 @@ def build_plan(plan: Plan):
     blocks=v.blocks
     layer=n*n
     # Partial and translucent neighbours expose faces even inside a solid region.
-    partial={21:1,22:5,23:1,24:1,25:2,26:2,27:2,28:2,29:1,30:1,31:3,32:2,33:2,34:2,35:2,36:2,37:3,38:2}
+    partial={21:1,22:5,23:1,24:1,25:2,26:2,27:2,28:2,29:1,30:1,31:3,32:2,33:2,34:2,35:2,36:2,37:3,38:2,45:4,46:4}
     for i,b in enumerate(blocks):
         if not b: continue
         yy,rem=divmod(i,layer)

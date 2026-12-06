@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 import logging
 import projects
+from workload import WorkloadLimits
 from planner import complete
 from quality import hcf_checks, inspect
 from pathlib import Path
@@ -31,6 +32,7 @@ async def lifespan(app):
     yield
 
 app = FastAPI(title="Build-AI", version="0.5.0", lifespan=lifespan)
+app.add_middleware(WorkloadLimits)
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
 
@@ -93,7 +95,9 @@ def health(request: Request):
 @app.post("/api/build")
 def build(spec: BuildSpec):
     scene=generate(Spec(**spec.model_dump()))
-    return {"zones":scene.get("zones",{}),"size":scene["size"],"palette":scene["palette"],"non_air":scene["non_air"],
+    if spec.layout=="hcf":
+        hcf_checks(scene,"HCF" if spec.crates else "HCF sin crates, NPCs, tiendas, reparación, encantamientos ni pociones")
+    return {"spawn":scene.get("spawn"),"exits":scene.get("exits",[]),"zones":scene.get("zones",{}),"size":scene["size"],"palette":scene["palette"],"non_air":scene["non_air"],
             "blocks_b64":b64encode(scene["blocks"]).decode("ascii"),
             "revision":revision(scene),"spec":spec.model_dump()}
 
@@ -196,7 +200,17 @@ def _run_job(job_id,data,provider):
             _jobs[job_id]["stage"]=label
     try:
         prompt=data.description
+        brief=data.description
         prior=data.previous
+        if data.project_id:
+            saved=projects.current(data.project_id)
+            if saved["sequence"]!=data.sequence: raise ValueError("La revisión del proyecto cambió")
+            if not prior and saved.get("spec"):
+                prompt+="\nDiseño rápido de partida: "+str(saved["spec"])
+            # Carry existing design requirements into an edit, unless its new instructions replace them.
+            if saved.get("description"):
+                brief=saved.get("brief",saved["description"])+"\nModificación: "+data.description
+                prompt="Descripción original: "+saved.get("brief",saved["description"])+"\nModificación solicitada: "+prompt
         for attempt in range(2):
             stage("Planificación y distribución" if not attempt else "Corrección del plano")
             if provider is local_request:
@@ -207,20 +221,20 @@ def _run_job(job_id,data,provider):
             try:
                 scene=build_plan(plan)
                 stage("Validación de accesos y zonas")
-                plan,scene,repairs=complete(plan,scene,data.description)
+                plan,scene,repairs=complete(plan,scene,brief)
                 report=inspect(scene,plan)
                 report["plan_repairs"]=repairs
-                hcf_checks(scene,data.description)
+                hcf_checks(scene,brief)
                 break
             except ValueError as exc:
                 if attempt: raise
-                prompt=data.description+"\nCorrige este defecto medido en el volumen: "+str(exc)
+                prompt=prompt+"\nCorrige este defecto medido en el volumen: "+str(exc)
                 prior=plan
         stage("Guardado de la revisión")
         result={"size":scene["size"],"palette":scene["palette"],"non_air":scene["non_air"],
                 "blocks_b64":b64encode(scene["blocks"]).decode("ascii"),"zones":scene["zones"],
                 "quality":report,"exits":scene.get("exits",[]),"spawn":scene.get("spawn"),"revision":revision(scene),"plan":plan.model_dump(),
-                "description":data.description}
+                "description":data.description,"brief":brief[-6000:]}
         with _jobs_lock:
             if cancel.is_set(): raise InterruptedError()
             result=projects.save(result,data.project_id,data.sequence,job_id)
@@ -269,6 +283,8 @@ def studio_generate(data: ArchitectRequest,request: Request):
         provider=request_plan
     else:
         raise HTTPException(503,"Motor detallado no disponible.")
+    if (data.project_id is None)!=(data.sequence is None):
+        raise HTTPException(422,"La modificación requiere un proyecto y su revisión")
     if not _ai_lock.acquire(blocking=False):
         raise HTTPException(429,"Ya hay un diseño en proceso.")
     job_id=secrets.token_hex(16)
@@ -285,6 +301,9 @@ def studio_generate(data: ArchitectRequest,request: Request):
         projects.queue_job(job_id,data.model_dump_json(),"local" if provider is local_request else "api")
         threading.Thread(target=_run_job,args=(job_id,data,provider),daemon=True).start()
     except Exception:
+        with _jobs_lock:
+            _jobs.pop(job_id,None)
+            _cancel.pop(job_id,None)
         _ai_lock.release()
         raise
     return {"id":job_id}

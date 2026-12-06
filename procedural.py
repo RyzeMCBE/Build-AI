@@ -26,6 +26,8 @@ PALETTE = [
     "minecraft:stone_brick_wall[east=none,north=low,south=low,up=true,west=none,waterlogged=false]",
     "minecraft:cracked_stone_bricks", "minecraft:polished_blackstone_bricks", "minecraft:bricks",
     "minecraft:moss_block", "minecraft:cut_sandstone", "minecraft:dark_prismarine",
+    "minecraft:anvil[facing=north]",
+    "minecraft:brewing_stand[has_bottle_0=false,has_bottle_1=false,has_bottle_2=false]",
 ]
 THEMES = {
     "nordic": (1, 3, 6, 8), "medieval": (1, 7, 6, 2),
