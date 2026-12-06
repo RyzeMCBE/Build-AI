@@ -71,7 +71,7 @@ def sponge_v2(scene):
     blocks=scene["blocks"]
     if len(blocks)!=w*h*d or any(not 0<=v<len(palette) for v in blocks):
         raise ValueError("invalid voxel data")
-    raw=b"".join(varint(v) for v in blocks)
+    raw=bytes(blocks) if len(palette) <= 128 else b"".join(varint(v) for v in blocks)
     contents=(integer("Version",2)+integer("DataVersion",3465)
         +short("Width",w)+short("Height",h)+short("Length",d)
         +tag(11,"Offset",struct.pack(">iiii",3,0,0,0))
