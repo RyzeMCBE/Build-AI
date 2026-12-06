@@ -1,12 +1,12 @@
 """Untrusted architectural plans are data, never executable code."""
 import json
 from typing import Literal, get_args
-from geometry import STATIONS, feature, ornament, roof, station
+from geometry import STATIONS, feature, pave_routes, ornament, roof, station
 from pydantic import BaseModel, ConfigDict, Field
 from procedural import PALETTE, Volume
 
 Kind = Literal["fill","walls","cylinder","ring","pyramid","gable_x","gable_z","ellipsoid",
-               "arch","vault","dome","hill","diagonal","bridge","tree","hall","fountain","pond","staircase","buttress","statue",
+               "arch","vault","dome","hill","diagonal","bridge","tree","hall","fountain","pond","staircase","buttress","statue","hcf_paths",
                "crates","npcs","shop","repair","enchant","potions"]
 KINDS = get_args(Kind)
 
@@ -56,7 +56,8 @@ En otros mapas elige solo operaciones pertinentes. Planea primero cotas y huella
 contrafuertes, vanos con cristal, mesas, bancos, librerías y luz dentro del castillo.
 Construye fuentes con agua contenida, jardines con cotas variadas, esculturas y señalización
 mediante hitos y materiales. Reserva espacio para circulación y para las habitaciones.
-Las operaciones se ejecutan en orden; no hay rotaciones ni scripts.
+hcf_paths: reservado al motor para completar la red de caminos al final.
+Las demás operaciones se ejecutan en orden; no hay rotaciones ni scripts.
 start debe ser <= end en cada eje. Máximo 400 operaciones, procura usar 80-200.
 No superes 400000 bloques sólidos ni 220000 caras visibles.
 Usa solo los IDs de esta paleta; las orientaciones y mitades están en los estados de cada bloque.
@@ -84,11 +85,17 @@ def build_plan(plan: Plan):
     v=Volume(n,h)
     v.box(0,0,0,n-1,0,n-1,4)
     zones={}
+    doorways=[]
+    paving=None
     for op in plan.operations:
         x,y,z=op.start
         X,Y,Z=op.end
         b=op.block
-        if op.kind=="fill":
+        if op.kind=="hcf_paths":
+            if paving is not None or op.start!=[0,0,0] or op.end!=[n-1,0,n-1] or b not in (1,2,3,7,8,9,17):
+                raise ValueError("Red de caminos inválida")
+            paving=b
+        elif op.kind=="fill":
             v.box(x,y,z,X,Y,Z,b)
         elif op.kind=="walls":
             v.hollow(x,y,z,X,Y,Z,b)
@@ -99,6 +106,9 @@ def build_plan(plan: Plan):
         elif op.kind in STATIONS:
             if not b: raise ValueError("El pabellón necesita material de cubierta")
             zones.setdefault(op.kind,[]).extend(station(v,op.start,op.end,b,op.kind))
+            if y==0:
+                cx=(x+X)//2
+                doorways.extend([(cx,z),(cx,Z)])
         elif op.kind in ("arch","vault","hill","tree","dome","bridge","diagonal"):
             ornament(v,op.start,op.end,b,op.kind)
         else:
@@ -113,6 +123,7 @@ def build_plan(plan: Plan):
                         if op.kind=="ellipsoid" and ((xx-cx)/rx)**2+((zz-cz)/rz)**2+((yy-cy)/ry)**2>1: continue
                         if op.kind=="ring" and all(inside(xx+dx,zz+dz) for dx,dz in ((1,0),(-1,0),(0,1),(0,-1))): continue
                         v.blocks[(yy*n+zz)*n+xx]=b
+    if paving is not None: pave_routes(v,doorways,paving)
     for kind,points in zones.items():
         for x,y,z in points:
             i=(y*n+z)*n+x

@@ -1,7 +1,7 @@
 """Complete an architectural plan with bounded, replayable edits on available floor space."""
 import re
 from architect import Operation, Plan, build_plan
-from quality import missing_zones
+from quality import is_hcf, missing_zones
 
 
 def complete(plan,scene,description):
@@ -57,6 +57,9 @@ def complete(plan,scene,description):
                 free(a,c,a,c,floor,floor+1) for c in range(z+1,Z) for a in (x,X)):
                 cx=(x+X)//2
                 put("fill",[cx-1,floor,z],[cx+1,floor+2,z],0)
+    if (is_hcf(description) and not any(op.kind=="hcf_paths" for op in plan.operations)
+        and not re.search(r"(sin|quita|omite|elimina|without|no)\s+(?:los )?(caminos|senderos|paths|roads)",description,re.I)):
+        put("hcf_paths",[0,0,0],[n-1,0,n-1],8)
     additions.extend(support_detached(scene,description))
     if not additions: return plan,scene,0
     result=Plan.model_validate(dict(plan.model_dump(),operations=[*plan.operations,*additions]))

@@ -139,3 +139,14 @@ class QualityTests(unittest.TestCase):
                 self.assertEqual(set(result["zones"]),set(STATIONS))
             finally:
                 app._jobs.pop(key,None)
+
+    def test_secondary_route_replays_without_paving_through_walls(self):
+        from planner import complete
+        plan=Plan.model_validate({"title":"Puerto","size":64,"height":20,"operations":[
+            dict(kind="crates",start=[10,0,10],end=[20,7,20],block=3),
+            dict(kind="fill",start=[25,1,1],end=[25,3,28],block=1)]})
+        fixed,scene,count=complete(plan,build_plan(plan),"HCF")
+        self.assertIn("hcf_paths",[op.kind for op in fixed.operations])
+        self.assertEqual(scene["blocks"][15*64+25],4)
+        self.assertTrue(any(scene["blocks"][c*64+15]==8 for c in (9,21)))
+        self.assertEqual(scene["blocks"],build_plan(fixed)["blocks"])

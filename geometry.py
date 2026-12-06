@@ -202,3 +202,47 @@ def feature(v,start,end,material,kind):
             v.box(x+1,eave,c,X-1,eave,c,13)
             v.box(cx,eave-1,c,cx,eave-1,c,15)
         roof(v,(x,eave+1,z),(X,Y,Z),6,"gable_z")
+
+
+def pave_routes(v,doorways,material):
+    """Connect level-ground entrances using open cells. Retain designed paving and obstacles."""
+    from heapq import heappop, heappush
+    n=v.n
+    layer=n*n
+    blocks=v.blocks
+    center=(n//2)*n+n//2
+    def open_cell(i):
+        return blocks[i] not in (0,24) and not blocks[layer+i] and not blocks[2*layer+i]
+    if not open_cell(center): return
+    targets=[(0,n//2),(n-1,n//2),(n//2,0),(n//2,n-1),*doorways]
+    targets={z*n+x for x,z in targets if 0<=x<n and 0<=z<n and open_cell(z*n+x)}
+    distance=[10**9]*layer
+    parent=[-1]*layer
+    distance[center]=0
+    queue=[(0,center)]
+    selected=set()
+    while queue and targets:
+        cost,i=heappop(queue)
+        if cost!=distance[i]: continue
+        if i in targets:
+            targets.remove(i)
+            at=i
+            while at!=-1 and at not in selected:
+                selected.add(at)
+                at=parent[at]
+        x,z=i%n,i//n
+        for a,c in ((x+1,z),(x-1,z),(x,z+1),(x,z-1)):
+            if not (0<=a<n and 0<=c<n): continue
+            j=c*n+a
+            if not open_cell(j): continue
+            total=cost+(3 if blocks[j]==4 else 1)
+            if total<distance[j]:
+                distance[j]=total
+                parent[j]=i
+                heappush(queue,(total,j))
+    for i in selected:
+        x,z=i%n,i//n
+        for a,c in ((x,z),(x-1,z),(x+1,z),(x,z-1),(x,z+1)):
+            if 0<=a<n and 0<=c<n:
+                j=c*n+a
+                if blocks[j]==4 and open_cell(j): blocks[j]=material
