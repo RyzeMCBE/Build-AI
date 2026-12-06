@@ -20,15 +20,21 @@ from engine import demo, sponge_v2
 from procedural import Spec, generate, revision
 
 BASE = Path(__file__).resolve().parent
-app = FastAPI(title="Build-AI", version="0.4.0")
+app = FastAPI(title="Build-AI", version="0.4.1")
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
+
+def local_http_enabled():
+    return os.getenv("BUILD_STUDIO_LOCAL_HTTP")=="1" and local_configured()
+
+def detailed_access(request):
+    return bool(os.getenv("BUILD_STUDIO_PASSWORD") and (request.url.scheme=="https" or local_http_enabled()))
 
 @app.middleware("http")
 async def private_access(request: Request, call_next):
     password=os.getenv("BUILD_STUDIO_PASSWORD")
     if password:
-        if request.url.scheme!="https" and not (request.client and request.client.host in ("127.0.0.1","::1") and request.url.hostname in ("127.0.0.1","localhost","::1")):
+        if request.url.scheme!="https" and not local_http_enabled() and not (request.client and request.client.host in ("127.0.0.1","::1") and request.url.hostname in ("127.0.0.1","localhost","::1")):
             return Response("HTTPS requerido",status_code=403)
         auth=request.headers.get("Authorization","")
         try:
@@ -70,8 +76,8 @@ def home():
     return FileResponse(BASE / "static" / "index.html")
 
 @app.get("/api/health")
-def health():
-    return {"status":"ok","mode":"studio","version":"0.4.0","automatic":local_configured() or configured()}
+def health(request: Request):
+    return {"status":"ok","mode":"studio","version":"0.4.1","automatic":bool(detailed_access(request) and (local_configured() or (request.url.scheme=="https" and configured())))}
 
 @app.post("/api/build")
 def build(spec: BuildSpec):
@@ -168,9 +174,8 @@ def architect_automatic(data: ArchitectRequest,request: Request):
 
 _jobs_lock=threading.Lock()
 _jobs={}
-def _run_job(job_id,data):
+def _run_job(job_id,data,provider):
     try:
-        provider=local_request if local_configured() else request_plan
         plan=provider(data.description,data.size,data.height,data.previous)
         result=plan_preview(plan)
         with _jobs_lock:
@@ -185,9 +190,13 @@ def _run_job(job_id,data):
 
 @app.post("/api/studio/generate",status_code=202)
 def studio_generate(data: ArchitectRequest,request: Request):
-    if not os.getenv("BUILD_STUDIO_PASSWORD") or request.url.scheme!="https":
-        raise HTTPException(403,"El modo detallado requiere acceso privado por HTTPS.")
-    if not (local_configured() or configured()):
+    if not detailed_access(request):
+        raise HTTPException(403,"El modo detallado requiere acceso privado.")
+    if local_configured():
+        provider=local_request
+    elif request.url.scheme=="https" and configured():
+        provider=request_plan
+    else:
         raise HTTPException(503,"Motor detallado no disponible.")
     if not _ai_lock.acquire(blocking=False):
         raise HTTPException(429,"Ya hay un diseño en proceso.")
@@ -201,7 +210,7 @@ def studio_generate(data: ArchitectRequest,request: Request):
             while len(_jobs)>=4:
                 del _jobs[next(iter(_jobs))]
             _jobs[job_id]={"state":"working"}
-        threading.Thread(target=_run_job,args=(job_id,data),daemon=True).start()
+        threading.Thread(target=_run_job,args=(job_id,data,provider),daemon=True).start()
     except Exception:
         _ai_lock.release()
         raise
@@ -209,7 +218,7 @@ def studio_generate(data: ArchitectRequest,request: Request):
 
 @app.get("/api/studio/jobs/{job_id}")
 def studio_job(job_id: str,request: Request):
-    if not os.getenv("BUILD_STUDIO_PASSWORD") or request.url.scheme!="https":
+    if not detailed_access(request):
         raise HTTPException(403,"Acceso privado requerido.")
     with _jobs_lock:
         if job_id not in _jobs:

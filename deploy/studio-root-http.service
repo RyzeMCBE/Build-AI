@@ -1,0 +1,31 @@
+[Unit]
+Description=Build Studio (personal HTTP)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/Build-AI
+Environment=HOME=/root
+Environment=CODEX_HOME=/root/.codex
+Environment=PATH=/root/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=BUILD_STUDIO_ROOT_CLI=1
+Environment=BUILD_STUDIO_LOCAL_HTTP=1
+EnvironmentFile=/etc/build-studio-root.env
+ExecStart=/opt/Build-AI/.venv/bin/python -m uvicorn app:app --host 0.0.0.0 --port 8765 --no-proxy-headers --workers 1
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=tmpfs
+BindPaths=/root/.codex
+BindReadOnlyPaths=/root/.local/bin
+UMask=0077
+TasksMax=128
+MemoryMax=2G
+
+[Install]
+WantedBy=multi-user.target

@@ -4,13 +4,15 @@ import os
 import signal
 import subprocess
 import tempfile
+import logging
 from pathlib import Path
 from architect import Plan, prompt_for
 
 def configured():
     path=os.getenv("BUILD_STUDIO_CODEX")
     return bool(path and os.path.isabs(path) and os.access(path,os.X_OK)
-                and os.getenv("BUILD_STUDIO_PASSWORD") and os.geteuid()!=0)
+                and os.getenv("BUILD_STUDIO_PASSWORD")
+                and (os.geteuid()!=0 or os.getenv("BUILD_STUDIO_ROOT_CLI")=="1"))
 
 def request_plan(description,size,height,previous=None):
     if not configured():
@@ -48,6 +50,7 @@ def request_plan(description,size,height,previous=None):
                     proc.communicate()
                     raise RuntimeError("El diseño excedió el tiempo máximo. Intenta una descripción más acotada.") from None
                 if proc.returncode!=0 or not output.is_file():
+                    logging.getLogger(__name__).warning("CLI generation failed (exit=%s)",proc.returncode)
                     raise RuntimeError("No se pudo generar el diseño. Comprueba la sesión y los límites del motor en la VPS.")
             if output.stat().st_size>180000:
                 raise ValueError("large result")
