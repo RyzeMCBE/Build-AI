@@ -1,4 +1,5 @@
 """Bounded, deterministic HCF spawn generation without external services."""
+from geometry import roof as build_roof, tree, station
 import hashlib
 import json
 import random
@@ -14,6 +15,12 @@ PALETTE = [
     "minecraft:oak_leaves[persistent=true,distance=1,waterlogged=false]",
     "minecraft:glowstone", "minecraft:mossy_stone_bricks",
     "minecraft:stone", "minecraft:chiseled_stone_bricks",
+    "minecraft:bookshelf", "minecraft:smithing_table", "minecraft:enchanting_table",
+    "minecraft:cauldron", "minecraft:glass", "minecraft:water[level=0]",
+    *[f"minecraft:spruce_stairs[facing={d},half=bottom,shape=straight,waterlogged=false]" for d in ("north","south","east","west")],
+    *[f"minecraft:stone_brick_slab[type={half},waterlogged=false]" for half in ("bottom","top")],
+    "minecraft:spruce_fence[east=true,north=false,south=false,west=true,waterlogged=false]",
+    "minecraft:stone_brick_wall[east=low,north=none,south=none,up=true,west=low,waterlogged=false]",
 ]
 THEMES = {
     "nordic": (1, 3, 6, 8), "medieval": (1, 7, 6, 2),
@@ -107,13 +114,12 @@ def generate(spec: Spec):
         for a in (c-r,c+r):
             box(c-r,hall_h,a,c+r,hall_h,a,wood)
             box(a,hall_h,c-r,a,hall_h,c+r,wood)
-        # Stepped hollow roof; each ring is one block high.
-        for k in range(min(7,h-hall_h-1)):
-            rr=r+1-k
-            y=hall_h+1+k
-            v.hollow(c-rr,y,c-rr,c+rr,y,c+rr,roof)
-            if k==min(7,h-hall_h-1)-1:
-                box(c-rr,y,c-rr,c+rr,y,c+rr,roof)
+        build_roof(v,(c-r-1,hall_h+1,c-r-1),(c+r+1,min(h-1,hall_h+7),c+r+1),roof,"pyramid")
+        for sx in (-1,1):
+            for sz in (-1,1):
+                x,z=c+sx*(r-3),c+sz*(r-3)
+                box(x-1,1,z,x+1,2,z,19)
+                box(x,3,z,x,3,z,15)
     if spec.walls:
         for a in (margin,end):
             for lo,hi in ((margin,c-gap-1),(c+gap+1,end)):
@@ -137,17 +143,15 @@ def generate(spec: Spec):
     # Four accessible market/crate pavilions in the quadrants.
     q=n//4
     p=max(3,n//27)
+    zones = {}
     if spec.crates:
-        for x in (q,n-1-q):
-            for z in (q,n-1-q):
-                box(x-p,0,z-p,x+p,0,z+p,path)
-                for dx in (-p,p):
-                    for dz in (-p,p):
-                        box(x+dx,1,z+dz,x+dx,5,z+dz,wood)
-                for k in range(3):
-                    rr=p+1-k
-                    box(x-rr,6+k,z-rr,x+rr,6+k,z+rr,roof)
-                box(x,1,z,x,1,z,5)
+        # Six sites beside the cardinal roads, leaving the axial sightlines open.
+        for (x,z),kind in zip([(q,q),(n-1-q,q),(q,n-1-q),(n-1-q,n-1-q),
+                               (q,c-gap-p-2),(n-1-q,c+gap+p+2)],
+                              ("crates","npcs","shop","repair","enchant","potions")):
+            zones[kind]=station(v,(x-p,0,z-p),(x+p,8,z+p),roof,kind)
+            if spec.roads:
+                box(x-1,0,min(z,c),x+1,0,max(z,c),path)
     if spec.trees:
         for sx in (-1,1):
             for sz in (-1,1):
@@ -160,11 +164,12 @@ def generate(spec: Spec):
                         continue
                     if spec.crates and any(abs(x-a)<=p+4 and abs(z-b)<=p+4 for a in (q,n-1-q) for b in (q,n-1-q)):
                         continue
-                    box(x,1,z,x,4,z,13)
-                    box(x-2,4,z-2,x+2,5,z+2,14)
-                    box(x-1,6,z-1,x+1,6,z+1,14)
-                    box(x,4,z,x,4,z,13)
-    scene={"size":[n,h,n],"palette":PALETTE,"blocks":v.blocks,
+                    if any(abs(x-(points[0][0]+p-2))<=p+4 and
+                           (min(points[0][2],c)-3<=z<=max(points[0][2],c)+3)
+                           for points in zones.values()):
+                        continue
+                    tree(v,(x-2,1,z-2),(x+2,rng.randint(6,10),z+2),14)
+    scene={"zones":zones,"size":[n,h,n],"palette":PALETTE,"blocks":v.blocks,
            "non_air":len(v.blocks)-v.blocks.count(0)}
     return scene
 

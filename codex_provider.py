@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import logging
 from pathlib import Path
-from architect import Plan, prompt_for
+from architect import KINDS, Plan, prompt_for
 
 def configured():
     path=os.getenv("BUILD_STUDIO_CODEX")
@@ -20,7 +20,7 @@ def request_plan(description,size,height,previous=None):
     # Small portable strict output schema; stricter limits are checked by Plan.
     xyz={"type":"array","items":{"type":"integer"}}
     operation={"type":"object","additionalProperties":False,
-        "properties":{"kind":{"type":"string","enum":["fill","walls","cylinder","ring","pyramid","gable_x","gable_z","ellipsoid"]},
+        "properties":{"kind":{"type":"string","enum":list(KINDS)},
                       "start":xyz,"end":xyz,"block":{"type":"integer"}},
         "required":["kind","start","end","block"]}
     schema={"type":"object","additionalProperties":False,

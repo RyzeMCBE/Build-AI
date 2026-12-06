@@ -1,12 +1,19 @@
 """Untrusted architectural plans are data, never executable code."""
 import json
-from typing import Literal
+from typing import Literal, get_args
+from geometry import STATIONS, ornament, roof, station
+from collections import deque
 from pydantic import BaseModel, ConfigDict, Field
 from procedural import PALETTE, Volume
 
+Kind = Literal["fill","walls","cylinder","ring","pyramid","gable_x","gable_z","ellipsoid",
+               "arch","vault","dome","hill","diagonal","bridge","tree",
+               "crates","npcs","shop","repair","enchant","potions"]
+KINDS = get_args(Kind)
+
 class Operation(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    kind: Literal["fill","walls","cylinder","ring","pyramid","gable_x","gable_z","ellipsoid"]
+    kind: Kind
     start: list[int] = Field(min_length=3,max_length=3)
     end: list[int] = Field(min_length=3,max_length=3)
     block: int = Field(ge=0,le=len(PALETTE)-1)
@@ -20,7 +27,7 @@ class Plan(BaseModel):
 
 def prompt_for(description, size, height, previous=None):
     palette="\n".join(f"{i}: {name}" for i,name in enumerate(PALETTE))
-    base=f"""Actúa como arquitecto experto en spawns HCF Minecraft Bedrock.
+    base=f"""Actúa como arquitecto experto en arquitectura Minecraft Bedrock.
 Devuelve únicamente un objeto JSON válido, no código Python ni markdown.
 Diseña arquitectura original y detallada: composición vertical, caminos transitables,
 edificios funcionales diferenciados, fachadas con relieves, ventanas, tejados,
@@ -37,10 +44,21 @@ cylinder: cilindro elíptico sólido dentro de la caja; ring: cilindro hueco de 
 pyramid: techo escalonado por anillos horizontales, se reduce hacia arriba, cierra la cima.
 gable_x: tejado a dos aguas con cumbrera paralela a X; gable_z paralelo a Z.
 ellipsoid: elipsoide sólido para copas o esculturas.
+arch/vault: arco o bóveda con vano en X y profundidad en Z. dome: cúpula hueca.
+hill: loma elipsoidal para terreno o roca; diagonal: muro desde start a end.
+bridge: tablero con barandas en su eje largo. tree: árbol ramificado, block es follaje.
+crates, npcs, shop, repair, enchant, potions: pabellones equipados, entrada por Z mínimo
+y máximo, block es cubierta. Reserva una caja exclusiva de al menos 7x6x7, suelo en start.y.
+Para spawn HCF usa las seis operaciones salvo exclusiones expresas; distribuye según la
+descripción, con caminos transitables desde el centro hasta sus entradas y las cuatro salidas.
+En otros mapas elige solo operaciones pertinentes. Planea primero cotas y huellas, usa
+contrafuertes, vanos con cristal, mesas, bancos, librerías y luz dentro del castillo.
+Construye fuentes con agua contenida, jardines con cotas variadas, esculturas y señalización
+mediante hitos y materiales. Reserva espacio para circulación y para las habitaciones.
 Las operaciones se ejecutan en orden; no hay rotaciones ni scripts.
 start debe ser <= end en cada eje. Máximo 400 operaciones, procura usar 80-200.
 No superes 400000 bloques sólidos ni 220000 caras visibles.
-Usa solo los IDs de esta paleta; los modelos son bloques cúbicos.
+Usa solo los IDs de esta paleta; las orientaciones y mitades están en los estados de cada bloque.
 {palette}
 Prioriza cuatro salidas despejadas a nivel de suelo si es HCF. Las zonas para NPC y crates
 son arquitectura, no entidades funcionales. Comprueba que no haya puertas bloqueadas.
@@ -64,6 +82,7 @@ def build_plan(plan: Plan):
             raise ValueError("Plano demasiado complejo: supera el presupuesto de operaciones")
     v=Volume(n,h)
     v.box(0,0,0,n-1,0,n-1,4)
+    zones={}
     for op in plan.operations:
         x,y,z=op.start
         X,Y,Z=op.end
@@ -73,23 +92,12 @@ def build_plan(plan: Plan):
         elif op.kind=="walls":
             v.hollow(x,y,z,X,Y,Z,b)
         elif op.kind in ("pyramid","gable_x","gable_z"):
-            for yy in range(y,Y+1):
-                fraction=(yy-y)/max(1,Y-y)
-                dx=round(((X-x)//2)*fraction) if op.kind!="gable_x" else 0
-                dz=round(((Z-z)//2)*fraction) if op.kind!="gable_z" else 0
-                a,A,c,C=x+dx,X-dx,z+dz,Z-dz
-                if op.kind=="pyramid" and yy!=Y:
-                    v.hollow(a,yy,c,A,yy,C,b)
-                elif op.kind=="pyramid":
-                    v.box(a,yy,c,A,yy,C,b)
-                elif op.kind=="gable_x":
-                    v.box(a,yy,c,A,yy,c,b)
-                    v.box(a,yy,C,A,yy,C,b)
-                    if yy==Y: v.box(a,yy,c,A,yy,C,b)
-                else:
-                    v.box(a,yy,c,a,yy,C,b)
-                    v.box(A,yy,c,A,yy,C,b)
-                    if yy==Y: v.box(a,yy,c,A,yy,C,b)
+            roof(v,op.start,op.end,b,op.kind)
+        elif op.kind in STATIONS:
+            if not b: raise ValueError("El pabellón necesita material de cubierta")
+            zones.setdefault(op.kind,[]).extend(station(v,op.start,op.end,b,op.kind))
+        elif op.kind in ("arch","vault","hill","tree","dome","bridge","diagonal"):
+            ornament(v,op.start,op.end,b,op.kind)
         else:
             cx,cy,cz=(x+X)/2,(y+Y)/2,(z+Z)/2
             rx,ry,rz=(X-x+1)/2,(Y-y+1)/2,(Z-z+1)/2
@@ -102,6 +110,11 @@ def build_plan(plan: Plan):
                         if op.kind=="ellipsoid" and ((xx-cx)/rx)**2+((zz-cz)/rz)**2+((yy-cy)/ry)**2>1: continue
                         if op.kind=="ring" and all(inside(xx+dx,zz+dz) for dx,dz in ((1,0),(-1,0),(0,1),(0,-1))): continue
                         v.blocks[(yy*n+zz)*n+xx]=b
+    for kind,points in zones.items():
+        for x,y,z in points:
+            i=(y*n+z)*n+x
+            if v.blocks[i-n*n]!=STATIONS[kind] or any(v.blocks[i+dy*n*n] for dy in (0,1)):
+                raise ValueError(f"Zona {kind} obstruida o superpuesta en {x},{y},{z}")
     solids=len(v.blocks)-v.blocks.count(0)
     if solids>400_000 or solids<=n*n:
         raise ValueError("Plano vacío o demasiado denso (máximo 400000 bloques sólidos)")
@@ -118,4 +131,4 @@ def build_plan(plan: Plan):
                       yy==0 or not blocks[i-layer],yy==h-1 or not blocks[i+layer]))
         if surface>220_000:
             raise ValueError("Malla demasiado compleja para el visor móvil")
-    return {"size":[n,h,n],"palette":PALETTE,"blocks":blocks,"non_air":solids}
+    return {"zones":zones,"size":[n,h,n],"palette":PALETTE,"blocks":blocks,"non_air":solids}
