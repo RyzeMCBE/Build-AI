@@ -1,6 +1,12 @@
 from pathlib import Path
 from base64 import b64encode
 from typing import Literal
+import hmac
+import os
+import threading
+from fastapi import Request
+from architect import Plan, build_plan, prompt_for
+from ai_provider import configured, request_plan
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -10,7 +16,7 @@ from engine import demo, sponge_v2
 from procedural import Spec, generate, revision
 
 BASE = Path(__file__).resolve().parent
-app = FastAPI(title="Build-AI", version="0.2.0")
+app = FastAPI(title="Build-AI", version="0.3.0")
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
 
@@ -37,7 +43,7 @@ def home():
 
 @app.get("/api/health")
 def health():
-    return {"status":"ok","mode":"procedural","version":"0.2.0"}
+    return {"status":"ok","mode":"hybrid","version":"0.3.0","automatic":configured()}
 
 @app.post("/api/build")
 def build(spec: BuildSpec):
@@ -65,3 +71,68 @@ def old_demo():
 def old_demo_export():
     return Response(sponge_v2(demo()),media_type="application/octet-stream",
                     headers={"Content-Disposition":'attachment; filename="build-ai-demo.schem"'})
+
+
+class ArchitectRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid",strict=True)
+    description: str = Field(min_length=1,max_length=3000)
+    size: int = Field(ge=64,le=200)
+    height: int = Field(ge=20,le=64)
+    previous: Plan | None = None
+
+class PlanApproval(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    plan: Plan
+    revision: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+def plan_scene(plan):
+    try:
+        return build_plan(plan)
+    except ValueError as exc:
+        raise HTTPException(422,str(exc)) from None
+
+def plan_preview(plan):
+    scene=plan_scene(plan)
+    return {"size":scene["size"],"palette":scene["palette"],"non_air":scene["non_air"],
+            "blocks_b64":b64encode(scene["blocks"]).decode("ascii"),
+            "revision":revision(scene),"plan":plan.model_dump()}
+
+@app.post("/api/architect/prompt")
+def architect_prompt(data: ArchitectRequest):
+    return {"prompt":prompt_for(data.description,data.size,data.height,data.previous)}
+
+@app.post("/api/architect/preview")
+def architect_preview(plan: Plan):
+    return plan_preview(plan)
+
+@app.post("/api/architect/export")
+def architect_export(approval: PlanApproval):
+    scene=plan_scene(approval.plan)
+    actual=revision(scene)
+    if not hmac.compare_digest(actual,approval.revision):
+        raise HTTPException(409,"La revisión cambió. Genera otra vista.")
+    return Response(sponge_v2(scene),media_type="application/octet-stream",
+        headers={"Content-Disposition":f'attachment; filename="build-ai-{actual[:12]}.schem"',
+                 "X-Build-Revision":actual})
+
+_ai_lock=threading.Lock()
+@app.post("/api/architect/automatic")
+def architect_automatic(data: ArchitectRequest,request: Request):
+    # Require real HTTPS at a trusted local reverse proxy and an independent secret.
+    if not configured():
+        raise HTTPException(503,"API automática desactivada")
+    if request.url.scheme!="https":
+        raise HTTPException(403,"La generación automática requiere HTTPS")
+    if not hmac.compare_digest(request.headers.get("X-Build-AI-Token","").encode(),
+                               os.environ["BUILD_AI_ADMIN_TOKEN"].encode()):
+        raise HTTPException(401,"Token de administrador incorrecto")
+    if not _ai_lock.acquire(blocking=False):
+        raise HTTPException(429,"Ya hay una generación automática activa")
+    try:
+        try:
+            plan=request_plan(data.description,data.size,data.height,data.previous)
+        except RuntimeError as exc:
+            raise HTTPException(502,str(exc)) from None
+        return plan_preview(plan)
+    finally:
+        _ai_lock.release()

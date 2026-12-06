@@ -88,7 +88,7 @@ $('parse').onclick=()=>{
  $('parseNote').textContent=found.length?'Aplicado: '+found.join(', ')+'. Revisa los controles; otras instrucciones no se interpretan.':'No se reconocieron parámetros. Usa los controles.';
  if(found.length)dirty();
 };
-async function post(url,payload){const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});if(!r.ok)throw Error('Solicitud fallida ('+r.status+')');return r;}
+async function post(url,payload,extra={}){const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',...extra},body:JSON.stringify(payload)});if(!r.ok){let message='Solicitud fallida ('+r.status+')';try{const j=await r.json();if(typeof j.detail==='string')message=j.detail;else if(Array.isArray(j.detail))message=j.detail.map(x=>x.loc.join('.')+': '+x.msg).join('; ');}catch{}throw Error(message);}return r;}
 form.onsubmit=async e=>{
  e.preventDefault();if(busy)return;busy=true;dirty();const requested=spec();
  $('generate').disabled=true;status.textContent='Generando bloques y malla…';
@@ -105,7 +105,67 @@ form.onsubmit=async e=>{
 download.onclick=async()=>{
  if(!approved||busy||!confirm('¿Exportar exactamente la revisión mostrada?'))return;
  const chosen=approved;busy=true;download.disabled=true;
- try{const r=await post('/api/export',{spec:chosen.spec,revision:chosen.revision});if(r.headers.get('X-Build-Revision')!==chosen.revision)throw Error('Revisión incorrecta');
+ try{const r=await post(chosen.plan?'/api/architect/export':'/api/export',chosen.plan?{plan:chosen.plan,revision:chosen.revision}:{spec:chosen.spec,revision:chosen.revision});if(r.headers.get('X-Build-Revision')!==chosen.revision)throw Error('Revisión incorrecta');
  const url=URL.createObjectURL(await r.blob()),a=document.createElement('a');a.href=url;a.download='build-ai-'+chosen.revision.slice(0,12)+'.schem';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);status.textContent='Exportación preparada.';
  }catch(e){status.textContent=e.message;}finally{busy=false;download.disabled=!approved;}
+};
+
+let previousPlan=null;
+function architectRequest(){
+ if(!form.reportValidity())throw Error('Revisa las dimensiones del formulario');
+ const description=$('prompt').value.trim();
+ if(!description)throw Error('Escribe qué deseas construir o modificar');
+ const {size,height}=spec();
+ return {description,size,height,previous:previousPlan&&previousPlan.size===size&&previousPlan.height===height?previousPlan:null};
+}
+$('architectPrompt').onclick=async()=>{
+ if(busy)return;
+ try{
+  const data=await (await post('/api/architect/prompt',architectRequest())).json();
+  $('architectText').value=data.prompt;$('architectText').hidden=false;$('copyArchitect').hidden=false;
+  status.textContent='Copia las instrucciones en ChatGPT y pega su plano JSON.';
+ }catch(e){status.textContent=e.message;}
+};
+$('copyArchitect').onclick=async()=>{
+ const el=$('architectText');
+ try{if(navigator.clipboard){await navigator.clipboard.writeText(el.value);status.textContent='Instrucciones copiadas.';return;}}catch{}
+ el.focus();el.select();el.setSelectionRange(0,el.value.length);
+ if(document.execCommand('copy'))status.textContent='Instrucciones copiadas.';
+ else status.textContent='Mantén pulsado el texto y selecciona Copiar.';
+};
+$('planJson').addEventListener('input',dirty);
+async function showArchitect(url,payload,headers={}){
+ if(busy)return;
+ busy=true;dirty();$('generate').disabled=true;$('previewPlan').disabled=true;$('autoBuild').disabled=true;
+ status.textContent='Preparando geometría y bloques del plano…';
+ const original=$('planJson').value, originalSpec=JSON.stringify(spec());
+ try{
+  const data=await (await post(url,payload,headers)).json();
+  if(original!==$('planJson').value||originalSpec!==JSON.stringify(spec()))throw Error('La configuración cambió durante la generación. Vuelve a generar.');
+  const next=makeModel(data);
+  if(model){scene.remove(model);model.traverse(o=>{if(o.geometry)o.geometry.dispose();});}
+  model=next;scene.add(model);approved=data;previousPlan=data.plan;
+  $('planJson').value=JSON.stringify(data.plan,null,2);
+  $('size').value=data.plan.size;$('height').value=data.plan.height;
+  cameraView();download.disabled=false;
+  $('stats').textContent=data.plan.title+' · '+data.size.join(' × ')+' · '+data.non_air.toLocaleString('es')+' bloques · '+data.revision.slice(0,12);
+  status.textContent='Plano validado. Revisa y confirma para exportar.';
+ }catch(e){status.textContent=e.message;}finally{busy=false;$('generate').disabled=false;$('previewPlan').disabled=false;$('autoBuild').disabled=false;}
+}
+$('previewPlan').onclick=()=>{
+ try{
+  let raw=$('planJson').value.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'');
+  showArchitect('/api/architect/preview',JSON.parse(raw));
+ }catch(e){status.textContent='JSON inválido: '+e.message;}
+};
+fetch('/api/health').then(r=>r.json()).then(d=>{if(d.automatic&&location.protocol==='https:')$('autoPanel').hidden=false;}).catch(()=>{});
+$('autoBuild').onclick=()=>{
+ if(busy)return;
+ try{
+  if(location.protocol!=='https:')throw Error('Se requiere HTTPS');
+  const request=architectRequest(),token=$('adminToken').value;
+  if(!token)throw Error('Escribe el token de administrador');
+  if(!confirm('Esta solicitud utiliza la API de pago de OpenAI. ¿Continuar?'))return;
+  showArchitect('/api/architect/automatic',request,{'X-Build-AI-Token':token});
+ }catch(e){status.textContent=e.message;}
 };

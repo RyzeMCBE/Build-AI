@@ -5,24 +5,24 @@
 *{box-sizing:border-box}body{margin:0;background:#10151e;color:#e7eaf0;font:14px system-ui}header{padding:16px 20px;border-bottom:1px solid #34404d;font-weight:800;letter-spacing:1px}main{display:grid;grid-template-columns:330px minmax(0,1fr);height:calc(100dvh - 56px)}aside{padding:16px;overflow:auto;border-right:1px solid #34404d}#viewport{position:relative;min-height:300px;display:flex;flex-direction:column}#view{flex:1;min-height:0;position:relative}canvas{display:block;touch-action:none}label{display:block;margin:8px 0}input,select,textarea{background:#1c2734;color:#fff;border:1px solid #425367;border-radius:6px;padding:8px;width:100%;font:inherit}input[type=checkbox]{width:auto;margin-right:6px}button{background:#27744a;border:0;border-radius:6px;padding:10px;color:white;cursor:pointer;font:inherit;font-weight:bold}button:disabled{opacity:.45;cursor:default}.wide{width:100%;margin-top:8px}.secondary{background:#34465b}.row{display:flex;gap:8px}.row>*{flex:1;min-width:0}.toolbar{display:flex;gap:6px;flex-wrap:wrap;padding:8px;background:#1c2734}.toolbar button{padding:7px 10px}.note{font-size:12px;color:#b6c2d4;line-height:1.5}#status{min-height:36px;color:#b4e8cf}h2{font-size:17px;margin:0 0 12px}h3{font-size:14px;margin:18px 0 4px}textarea{resize:vertical}#stats{padding:8px;color:#b6c2d4} @media(max-width:760px){main{display:flex;flex-direction:column;height:auto}aside{border-right:0}#viewport{height:65dvh;order:-1}}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.176.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.176.0/examples/jsm/"}}</script>
-</head><body><header>BUILD-AI <span class="note">· Estudio procedural / sin IA</span></header>
+</head><body><header>BUILD-AI <span class="note">· Estudio híbrido · Python + ChatGPT</span></header>
 <main><aside><h2>Spawn HCF</h2>
-<label for="prompt">Descripción o modificación</label><textarea id="prompt" rows="3" maxlength="500" placeholder="Spawn 150x150 nórdico, altura 40, con murallas y árboles"></textarea>
+<label for="prompt">Descripción o modificación</label><textarea id="prompt" rows="3" maxlength="3000" placeholder="Spawn 150x150 nórdico, altura 40, con murallas y árboles"></textarea>
 <button id="parse" class="wide secondary" type="button">Aplicar palabras reconocidas</button>
 <p id="parseNote" class="note">Reglas limitadas: tamaño cuadrado, altura, semilla, estilo y con/sin castillo, murallas, caminos, crates o árboles. Revisa los controles; el texto libre no se interpreta íntegramente.</p>
-<form id="config"><div class="row"><label>Tamaño X/Z<input id="size" type="number" min="64" max="200" value="150" required></label><label>Altura<input id="height" type="number" min="20" max="64" value="40" required></label></div>
+<section><h3>Arquitecto ChatGPT</h3><p class="note">Usa los tamaños del formulario. Copia el prompt en ChatGPT Plus y pega el JSON de respuesta. No requiere API.</p><button id="architectPrompt" class="wide secondary" type="button">Preparar instrucciones para ChatGPT</button><textarea id="architectText" rows="4" readonly hidden aria-label="Instrucciones para ChatGPT"></textarea><button id="copyArchitect" class="wide secondary" hidden type="button">Copiar instrucciones</button><label>Plano JSON<textarea id="planJson" rows="5" maxlength="180000" placeholder="Pega el JSON generado por ChatGPT"></textarea></label><button id="previewPlan" class="wide" type="button">Generar diseño de ChatGPT</button><div id="autoPanel" hidden><p class="note">API de pago, independiente de Plus. Solo funciona con HTTPS y token de administrador.</p><label>Token de administrador<input id="adminToken" type="password" autocomplete="off"></label><button id="autoBuild" class="wide" type="button">Diseñar automáticamente (API)</button></div></section><form id="config"><div class="row"><label>Tamaño X/Z<input id="size" type="number" min="64" max="200" value="150" required></label><label>Altura<input id="height" type="number" min="20" max="64" value="40" required></label></div>
 <label>Estilo<select id="theme"><option value="nordic">Nórdico</option><option value="medieval">Medieval</option><option value="oriental">Oriental</option><option value="dark">Fantasía oscura</option></select></label>
 <label>Semilla<input id="seed" type="number" min="0" max="2147483647" value="42" required></label>
 <button type="button" id="random" class="wide secondary">Nueva semilla</button>
-<h3>Elementos</h3>
+<h3>Elementos del modo procedural</h3>
 <label><input type="checkbox" id="castle" checked>Castillo central (salón)</label>
 <label><input type="checkbox" id="walls" checked>Murallas y torres</label>
 <label><input type="checkbox" id="roads" checked>Cuatro caminos</label>
 <label><input type="checkbox" id="crates" checked>Pabellones para crates</label>
 <label><input type="checkbox" id="trees" checked>Árboles</label>
-<button id="generate" class="wide">Generar vista previa</button></form>
+<button id="generate" class="wide">Generar vista previa procedural</button></form>
 <p id="status" role="status">Configura y genera tu construcción.</p>
 <button id="download" disabled class="wide">Confirmar y exportar .schem</button>
 <p class="note">Texturas pixeladas provisionales, geometría cúbica. El diseño exportado usa los mismos bloques y coordenadas de la vista. No se crean NPC ni crates funcionales.</p></aside>
 <section id="viewport"><div class="toolbar"><button id="orbit" class="secondary">Perspectiva</button><button id="top" class="secondary">Superior</button><button id="front" class="secondary">Frontal</button><button id="reset" class="secondary">Restablecer</button></div><div id="view" aria-label="Visor tridimensional"></div><div id="stats">Sin construcción</div></section></main>
-<script type="module" src="/static/viewer.js"></script></body></html>
+<script type="module" src="/static/viewer.js?v=030"></script></body></html>
